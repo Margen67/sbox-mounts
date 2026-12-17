@@ -40,13 +40,14 @@ rtl[0] = 5;
 rtl[4 + 88] = 2;
 BitConverter.GetBytes( 2f ).CopyTo( rtl, 4 + 4 );
 BitConverter.GetBytes( 0.5f ).CopyTo( rtl, 4 + 36 );
+BitConverter.GetBytes( 1f ).CopyTo( rtl, 4 + 60 );
 BitConverter.GetBytes( 3f ).CopyTo( rtl, 4 + 64 );
 BitConverter.GetBytes( 0.75f ).CopyTo( rtl, 4 + 108 );
 var light = new LightFile( rtl ).Read().Single();
-Check( light.Position.z == 320 && light.Color.x == 0.375f && light.Range == 480, "RTL point light" );
+Check( light.Position.z == 320 && light.Color.x == 0.375f && light.Range == 480 && light.Inner == 160, "RTL point light" );
 Reject( () => new LightFile( rtl[..^1] ).Read().ToArray() );
-Check( !SceneData.NeedsBlending( 1, ushort.MaxValue, 1 ), "Solid prop depth writes" );
-Check( SceneData.NeedsBlending( 1, 0, 1 ) && SceneData.NeedsBlending( 2, 40, 1 ), "Texture alpha and lamp glow" );
+Check( SceneData.Cutout( 0x3e56202a ) == 124f / 255 && SceneData.Cutout( 0x2056201a ) == 64f / 255, "Gungan alpha reference" );
+Check( SceneData.Cutout( 0x3e160021 ) == 0, "Door comparison" );
 var wall = new byte[88];
 wall[0] = 18;
 BitConverter.GetBytes( 0x12345678 ).CopyTo( wall, 4 );
@@ -116,6 +117,10 @@ Parallel.ForEach( index.Keys, new ParallelOptions { MaxDegreeOfParallelism = 3 }
 	}
 
 	System.Threading.Interlocked.Increment( ref scenes );
+	if ( stem == "levels/episode_i/gungan/gungan_a/gungan_a" )
+	{
+		Check( batches.Keys.Count( m => SceneData.Cutout( BitConverter.ToInt32( payload, m + 64 ) ) > 0 ) == 16, "Gungan cutouts" );
+	}
 	if ( stem == "levels/episode_ii/pursuit/pursuit_a/pursuit_a" )
 	{
 		Check( scene.Levels( 143 ) == 1 && scene.Pixels( 143, out int w, out int h ).Length == 4194304
@@ -129,12 +134,18 @@ Parallel.ForEach( index.Keys, new ParallelOptions { MaxDegreeOfParallelism = 3 }
 		Check( ObjectsWithTriangles( 2494 ) == 52 && ObjectsWithTriangles( 1478 ) == 25, "LEGO City tree high LOD" );
 	}
 	if ( stem != "levels/map/map/map" ) return;
-	var tank = batches.Single( pair => BitConverter.ToInt32( payload, pair.Key + 56 ) == 310 ).Value;
+	SceneData.Batch Batch( int id ) => batches.Single( pair => BitConverter.ToInt32( payload, pair.Key + 56 ) == id ).Value;
+	Check( Batch( 137 ).Indices.Count == 756 && Batch( 138 ).Indices.Count == 0 && Batch( 215 ).Indices.Count == 0,
+		"Opaque episode shutters retain their base triangles" );
+	Check( Batch( 168 ).Indices.Count > 0 && Batch( 169 ).Indices.Count == 0 && Batch( 216 ).Indices.Count == 0 &&
+		BitConverter.ToInt32( payload, Batch( 168 ).Overlay + 56 ) == 216 &&
+		Batch( 168 ).Vertices.Any( v => v.TexCoord1.z is > 0 and < 1 ), "Layered wall drawn once with original weights" );
+	var tank = Batch( 310 );
 	Check( tank.Vertices.Any( v => v.Color.b == 127 && v.Color.r == 50 && v.Color.a == 76 ), "Blue tank glass" );
 	Check( scene.Levels( 58 ) == 10 && scene.Levels( 59 ) == 10, "Supplied door mips" );
 	for ( int i = 0; i < scene.Levels( 58 ); i++ )
 	{
-		var surface = scene.Surface( 58, 59, out int w, out int h, i );
+		var surface = scene.Pixels( 58, out int w, out int h, i );
 		Check( w == (512 >> i) && h == w && surface.Length == w * h * 4, "Door surface mip" );
 	}
 	Check( props["chair_01"].Count == 101 && props["glass1"].Count == 21, "Cantina furniture" );

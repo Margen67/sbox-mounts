@@ -20,13 +20,13 @@ internal sealed class LevelLoader( string file, string stem, string entrance = n
 	{
 		var scene = new SceneData( Host.Read( file ), Host.Props( stem ) );
 		var collision = new Terrain( Host.Read( stem + ".ter" ), scene );
-		model = scene.Build( "nu2/" + stem + "/world", collision );
+		var lights = Host.Lights( stem ) is { } rtl ? new LightFile( rtl ).Read().ToArray() : [];
+		model = scene.Build( "nu2/" + stem + "/world", collision, lights );
 		var world = new GameObject( true, Title );
 		world.AddComponent<ModelRenderer>().Model = model;
 		var collider = world.AddComponent<ModelCollider>();
 		collider.Static = true;
 		collider.Model = model;
-		AddLights( world );
 
 		// Connected areas can share a named portal. Chapter entrances normally use start.
 		var start = scene.Splines.GetValueOrDefault( "start" )
@@ -60,53 +60,6 @@ internal sealed class LevelLoader( string file, string stem, string entrance = n
 					break;
 			}
 		}
-	}
-
-	void AddLights( GameObject world )
-	{
-		var ambient = Vector3.Zero;
-		int sources = 0;
-		try
-		{
-			if ( Host.Lights( stem ) is { } data )
-			{
-				foreach ( var light in new LightFile( data ).Read() )
-				{
-					if ( light.Kind == LightFile.Type.Ambient )
-					{
-						ambient += light.Color * 0.45f;
-						continue;
-					}
-
-					var go = new GameObject( world, true, light.Kind.ToString() ) { WorldPosition = light.Position };
-					var color = new Color( light.Color.x, light.Color.y, light.Color.z );
-					if ( light.Kind is LightFile.Type.Directional or LightFile.Type.Camera )
-					{
-						// Treat camera-relative lights as fixed fill lights for a shared scene.
-						go.WorldRotation = Rotation.LookAt( -light.Direction );
-						var sun = go.AddComponent<DirectionalLight>();
-						sun.LightColor = color * (light.Kind == LightFile.Type.Camera ? 0.35f : 0.7f);
-						sun.SkyColor = Color.Black;
-						sun.Shadows = false;
-					}
-					else
-					{
-						var point = go.AddComponent<PointLight>();
-						point.Radius = light.Range;
-						point.LightColor = color * 0.7f;
-						point.Shadows = false;
-					}
-					sources++;
-				}
-			}
-		}
-		catch ( Exception e )
-		{
-			Log.Warning( $"{stem}.rtl: {e.Message}" );
-		}
-
-		if ( sources == 0 && ambient.LengthSquared == 0 ) ambient = Vector3.One * 0.4f;
-		world.AddComponent<AmbientLight>().Color = new Color( ambient.x, ambient.y, ambient.z );
 	}
 
 	static Rotation Facing( Vector3 a, Vector3 b )

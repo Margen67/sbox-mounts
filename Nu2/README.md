@@ -30,14 +30,14 @@ map mount://lswtcs/levels/episode_i/negotiations/negotiations_a/negotiations_a.s
 * Vertical TER faces block from both directions. In the Cantina test, 71 wall hits also blocked
   reverse traces. A player completed two consecutive round trips through the Episode I portal.
 * DXT1/3/5 diffuse images retain their compressed mip levels, including partial chains. Only a lone
-  base level gets filtered down with an alpha-weighted box filter. Standard samples with trilinear filtering.
-* Normal and specular images are converted to Standard normal and roughness channels per supplied mip.
-  Reflective LEGO pieces use approximate metalness and tint. Vertex color and alpha are approximated per
-  material batch. Exact overlapping opaque triangles are consolidated for static levels. Original layered
-  blending, animated indicators, lightmaps, environment reflections and scripted door states can differ.
-* Maps read ambient, directional and local lights from version 3–5 RTL files. Camera lights use fixed
-  directions, ambient light is global, and flicker and blend lights use a steady color. Subtractive
-  lights and cast shadows are not reproduced. Light strengths are scaled for the engine. Standalone models use scene lighting.
+  base level gets box-filtered mipmaps. Diffuse colors use alpha weighting. Sampling is trilinear.
+* The Nu2 surface shader reads authored vertex colors, alpha comparisons, textures, normal maps and
+  specular parameters. Backface culling is enabled. Matched wall layers share one draw with the original
+  overlay coordinates and weights. Some alternate meshes and layer combinations remain unsupported.
+* Map lighting uses version 3–5 RTL records. Camera light directions are fixed and flicker and blend
+  lights use steady colors. No additional lights are supplied for standalone models. Environment
+  reflections, subtractive lights, lightmaps, scripted animation and the original lighting equations
+  are not fully reproduced. Install the compiled shader alongside the assembly under Assets/shaders/nu2.
 * 1,147 archived PCM WAVs and 307 loose Ogg files are indexed. Level music uses the TXT music field.
   SFX attachments, spatial events, scripted music changes and original loop points are unresolved.
 
