@@ -56,10 +56,18 @@ internal sealed class Terrain : BinaryData
 				int corners = second == 65536 || !float.IsFinite( second ) ? 3 : 4;
 				for ( int k = 0; k < corners; k++ )
 					Vertices.Add( World( pose.Origin + pose.Rotate( Point( pos + 24 + k * 12 ) ) ) );
-				Indices.AddRange( [v, v + 1, v + 2] );
-				if ( corners == 4 ) Indices.AddRange( [v + 1, v + 3, v + 2] );
+				AddFace( v, v + 1, v + 2 );
+				if ( corners == 4 ) AddFace( v + 1, v + 3, v + 2 );
 			}
 		}
+	}
+
+	void AddFace( int a, int b, int c )
+	{
+		Indices.AddRange( [a, b, c] );
+		// TER walls can be approached from either side in free exploration.
+		var normal = (Vertices[b] - Vertices[a]).Cross( Vertices[c] - Vertices[a] ).Normal;
+		if ( Math.Abs( normal.z ) < 0.3f ) Indices.AddRange( [a, c, b] );
 	}
 
 	void AddWall( int pos, int end )
@@ -76,7 +84,8 @@ internal sealed class Terrain : BinaryData
 			Vertices.Add( point.WithZ( -16384 ) );
 			Vertices.Add( point.WithZ( 16384 ) );
 			if ( i == 0 || Vertices[v - 2] == Vertices[v] ) continue;
-			Indices.AddRange( [v - 2, v - 1, v, v, v - 1, v + 1] );
+			AddFace( v - 2, v - 1, v );
+			AddFace( v, v - 1, v + 1 );
 		}
 	}
 

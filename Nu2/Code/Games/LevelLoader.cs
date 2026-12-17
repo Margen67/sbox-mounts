@@ -74,7 +74,7 @@ internal sealed class LevelLoader( string file, string stem, string entrance = n
 				{
 					if ( light.Kind == LightFile.Type.Ambient )
 					{
-						ambient += light.Color;
+						ambient += light.Color * 0.45f;
 						continue;
 					}
 
@@ -85,7 +85,7 @@ internal sealed class LevelLoader( string file, string stem, string entrance = n
 						// Treat camera-relative lights as fixed fill lights for a shared scene.
 						go.WorldRotation = Rotation.LookAt( -light.Direction );
 						var sun = go.AddComponent<DirectionalLight>();
-						sun.LightColor = color;
+						sun.LightColor = color * (light.Kind == LightFile.Type.Camera ? 0.35f : 0.7f);
 						sun.SkyColor = Color.Black;
 						sun.Shadows = false;
 					}
@@ -93,7 +93,7 @@ internal sealed class LevelLoader( string file, string stem, string entrance = n
 					{
 						var point = go.AddComponent<PointLight>();
 						point.Radius = light.Range;
-						point.LightColor = color;
+						point.LightColor = color * 0.7f;
 						point.Shadows = false;
 					}
 					sources++;
@@ -217,7 +217,7 @@ public sealed class LevelDoor : Component, Component.ITriggerListener
 
 		if ( !TryLanding( player.GameObject, out var landing ) ) return;
 		var guard = player.GetComponent<ArrivalGuard>() ?? player.GameObject.AddComponent<ArrivalGuard>();
-		guard.CoolingDown = 0.5f;
+		guard.Delay();
 		player.WorldPosition = landing;
 		player.EyeAngles = Direction.Angles();
 		if ( player.Body.IsValid() ) player.Body.Velocity = Vector3.Zero;
@@ -228,5 +228,7 @@ public sealed class LevelDoor : Component, Component.ITriggerListener
 [Hide]
 public sealed class ArrivalGuard : Component
 {
-	internal TimeUntil CoolingDown;
+	TimeUntil ready;
+	internal bool CoolingDown => !ready;
+	internal void Delay() => ready = 0.5f;
 }

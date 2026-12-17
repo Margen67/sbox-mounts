@@ -27,12 +27,17 @@ map mount://lswtcs/levels/episode_i/negotiations/negotiations_a/negotiations_a.s
   The Asteroid Chase intro has an unsupported GIZ header and loads without those placements.
 * Collision includes static terrain, object-linked TER meshes and tall walls. Props without linked
   collision use their visible triangles. Door meshes are excluded from linked collision for travel.
-* Embedded DDS images use the engine DDS loader. Rendering approximates the original materials
-  with lit base color, primary UVs and partial transparency support. Lightmaps, reflections,
-  animated effects and special object states can differ from the original. Doors can look closed.
+* Vertical TER faces block from both directions. In the Cantina test, 71 wall hits also blocked
+  reverse traces. A player completed two consecutive round trips through the Episode I portal.
+* DXT1/3/5 diffuse images retain their compressed mip levels, including partial chains. Only a lone
+  base level gets filtered down with an alpha-weighted box filter. Standard samples with trilinear filtering.
+* Normal and specular images are converted to Standard normal and roughness channels per supplied mip.
+  Reflective LEGO pieces use approximate metalness and tint. Vertex color and alpha are approximated per
+  material batch. Exact overlapping opaque triangles are consolidated for static levels. Original layered
+  blending, animated indicators, lightmaps, environment reflections and scripted door states can differ.
 * Maps read ambient, directional and local lights from version 3–5 RTL files. Camera lights use fixed
   directions, ambient light is global, and flicker and blend lights use a steady color. Subtractive
-  lights, cast shadows and original normal maps are not reproduced. Standalone models use scene lighting.
+  lights and cast shadows are not reproduced. Light strengths are scaled for the engine. Standalone models use scene lighting.
 * 1,147 archived PCM WAVs and 307 loose Ogg files are indexed. Level music uses the TXT music field.
   SFX attachments, spatial events, scripted music changes and original loop points are unresolved.
 

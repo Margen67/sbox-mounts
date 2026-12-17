@@ -4,6 +4,9 @@ namespace Nu2;
 
 internal sealed partial class SceneData
 {
+	// PC vertex colors are BGRA. The material color field uses RGBA.
+	internal Color32 VertexTint( int p ) => new( Data[p + 2], Data[p + 1], Data[p], Data[p + 3] );
+
 	internal static bool NeedsBlending( int blend, int texture, float opacity ) =>
 		blend is 2 or 3 || (blend == 1 && (texture != ushort.MaxValue || opacity < 1));
 
@@ -11,6 +14,37 @@ internal sealed partial class SceneData
 	{
 		internal readonly List<Vertex> Vertices = [];
 		internal readonly List<int> Indices = [];
+	}
+
+	static bool After( Vector3 a, Vector3 b ) =>
+		a.x != b.x ? a.x > b.x : a.y != b.y ? a.y > b.y : a.z > b.z;
+
+	// Secondary texture and lighting passes often redraw the same triangles.
+	// Keep the base surface, retaining any unique faces in the later passes.
+	static void RemoveOverdraw( Dictionary<int, Batch> batches, Func<int, int> priority )
+	{
+		var seen = new HashSet<(Vector3, Vector3, Vector3)>();
+		foreach ( var (material, batch) in batches.OrderBy( pair => priority( pair.Key ) ) )
+		{
+			int pass = priority( material );
+			if ( pass == 3 ) continue;
+			var ix = batch.Indices;
+			int write = 0;
+			for ( int i = 0; i < ix.Count; i += 3 )
+			{
+				var a = batch.Vertices[ix[i]].Position;
+				var b = batch.Vertices[ix[i + 1]].Position;
+				var c = batch.Vertices[ix[i + 2]].Position;
+				if ( After( a, b ) ) (a, b) = (b, a);
+				if ( After( b, c ) ) (b, c) = (c, b);
+				if ( After( a, b ) ) (a, b) = (b, a);
+				if ( !seen.Add( (a, b, c) ) ) continue;
+				ix[write++] = ix[i];
+				ix[write++] = ix[i + 1];
+				ix[write++] = ix[i + 2];
+			}
+			ix.RemoveRange( write, ix.Count - write );
+		}
 	}
 
 	internal Dictionary<int, Batch> Geometry( Terrain terrain = null )
@@ -56,11 +90,18 @@ internal sealed partial class SceneData
 				else if ( normal == 12 && stride >= 24 ) n = Point( p + 12 );
 				var tint = new Color32( 255, 255, 255, 255 );
 				if ( (flags & 256) != 0 && color + 4 <= stride )
-					tint = new( Data[p + color], Data[p + color + 1], Data[p + color + 2], Data[p + color + 3] );
+					tint = VertexTint( p + color );
 				Vector2 tex = default;
 				if ( (flags & 0x3800) != 0 && uv + 8 <= stride ) tex = new( Float( p + uv ), Float( p + uv + 4 ) );
 				var direction = World( pose.Rotate( n ) ).Normal;
 				var tangent = direction.Cross( Math.Abs( direction.z ) < 0.9f ? Vector3.Up : Vector3.Forward ).Normal;
+				if ( (flags & 0x20) != 0 && 16 + normal <= stride )
+				{
+					int t = p + 12 + normal;
+					var source = new Vector3( Data[t], Data[t + 1], Data[t + 2] ) / 127.5f - Vector3.One;
+					var axis = World( pose.Rotate( source ) ).Normal;
+					if ( Math.Abs( axis.Dot( direction ) ) < 0.99f ) tangent = axis;
+				}
 				batch.Vertices.Add( new Vertex
 				{
 					Position = World( pose.Rotate( Point( p ) ) + pose.Origin ),
@@ -83,6 +124,13 @@ internal sealed partial class SceneData
 			if ( matrix < 0 && terrain != null && !terrain.Colliders.Contains( matrix ) )
 				terrain.AddProp( batch, offset, firstIndex );
 		}
+		if ( terrain != null ) RemoveOverdraw( batches, mat =>
+		{
+			int flags = Int( mat + 0x26c ), blend = Int( mat + 64 ) & 15;
+			if ( (flags & 0x100000) != 0 && blend != 0 ) return (flags & 64) != 0 ? 2 : 1;
+			if ( blend is 2 or 3 || (Int( mat + 64 ) & 0x4000) != 0 ) return 3;
+			return (flags & 64) != 0 ? 2 : 0;
+		} );
 		return batches;
 	}
 }
