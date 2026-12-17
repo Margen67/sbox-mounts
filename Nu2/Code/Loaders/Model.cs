@@ -4,6 +4,9 @@ namespace Nu2;
 
 internal sealed partial class SceneData
 {
+	// Standard packs the tangent-space normal and surface roughness into one texture.
+	static readonly Texture FlatNormal = Texture.Create( 1, 1 ).WithData( new byte[] { 128, 128, 190, 190 } ).Finish();
+
 	internal Model Build( string path, Terrain terrain )
 	{
 		var builder = Model.Builder.WithName( path );
@@ -15,8 +18,9 @@ internal sealed partial class SceneData
 			if ( batch.Indices.Count == 0 ) continue;
 			int id = Short( mat + 0x74 );
 			var material = Material.Create( $"{path}_{mat}", "shaders/standard.shader" );
-			material.SetFeature( "F_UNLIT", 1 );
 			material.SetFeature( "F_RENDER_BACKFACES", 1 );
+			material.Set( "g_tNormal", FlatNormal );
+			material.Set( "g_tAmbientOcclusion", Texture.White );
 			int alpha = Int( mat + 0x40 );
 			if ( (alpha & 15) is 1 or 2 or 3 ) material.SetFeature( "F_TRANSLUCENT", 1 );
 			else if ( ((alpha >> 20) & 255) == 5 ) material.SetFeature( "F_ALPHA_TEST", 1 );

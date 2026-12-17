@@ -23,8 +23,11 @@ map mount://lswtcs/levels/episode_i/negotiations/negotiations_a/negotiations_a.s
   Rigid parts use bind transforms where joint links are present. Skin deformation, scripted visibility,
   animation and vehicle assembly are incomplete. Standalone physics uses an approximate convex hull.
 * Embedded DDS images use the engine DDS loader. Rendering approximates the original materials
-  with unlit base color, primary UVs and partial transparency support. Lighting, lightmaps, reflections,
+  with lit base color, primary UVs and partial transparency support. Lightmaps, reflections,
   animated effects and special object states can differ from the original. Doors can look closed.
+* Maps read ambient, directional and local lights from version 3–5 RTL files. Camera lights use fixed
+  directions, ambient light is global, and flicker and blend lights use a steady color. Subtractive
+  lights, cast shadows and original normal maps are not reproduced. Standalone models use scene lighting.
 * 1,147 archived PCM WAVs and 307 loose Ogg files are indexed. Level music uses the TXT music field.
   SFX attachments, spatial events, scripted music changes and original loop points are unresolved.
 
