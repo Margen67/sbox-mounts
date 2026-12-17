@@ -21,7 +21,7 @@ Check( Lz2k.Decode( compressed, 3 ).SequenceEqual( "AAA"u8.ToArray() ), "Huffman
 Reject( () => Lz2k.Decode( stored[..^1], 3 ) );
 Reject( () => Lz2k.Decode( compressed, 2 ) );
 Reject( () => DatEntry.Index( "test", new MemoryStream( new byte[16] ) ) );
-Check( BinaryData.World( new Vector3( 1, 2, 3 ) ) == new Vector3( 160, -480, 320 ), "Coordinate axes" );
+Check( BinaryData.World( new Vector3( 1, 2, 3 ) ) == new Vector3( 160, 480, 320 ), "Coordinate axes" );
 
 using var archive = new MemoryStream();
 using var writer = new BinaryWriter( archive );
@@ -45,6 +45,11 @@ BitConverter.GetBytes( 0.75f ).CopyTo( rtl, 4 + 108 );
 var light = new LightFile( rtl ).Read().Single();
 Check( light.Position.z == 320 && light.Color.x == 0.375f && light.Range == 480, "RTL point light" );
 Reject( () => new LightFile( rtl[..^1] ).Read().ToArray() );
+Check( !SceneData.NeedsBlending( 1, ushort.MaxValue, 1 ), "Solid prop depth writes" );
+Check( SceneData.NeedsBlending( 1, 0, 1 ) && SceneData.NeedsBlending( 2, 40, 1 ), "Texture alpha and lamp glow" );
+var quarter = SceneData.Pose.FromAngles( default, 0, 16384, 0 );
+Check( quarter.Rotate( new Vector3( 0, 0, 1 ) ).x > 0.999f, "GIZ quarter turn" );
+Reject( () => new Gizmos( [1, 0, 0, 0, 6, 0, 0, 0] ).Read() );
 Console.WriteLine( "Reader tests passed" );
 
 if ( args.Length == 0 ) return;
@@ -78,20 +83,41 @@ Parallel.ForEach( index.Keys, new ParallelOptions { MaxDegreeOfParallelism = 3 }
 		return;
 	}
 	if ( !name.EndsWith( ".gsc" ) && !name.EndsWith( ".ghg" ) ) return;
-	var scene = new SceneData( Read( name ) );
-	var batches = scene.Geometry();
-	if ( !batches.Values.Any( b => b.Indices.Count > 0 ) ) System.Threading.Interlocked.Increment( ref empty );
 	var stem = name.EndsWith( "_pc.gsc" ) ? name[..^7] : name[..^4];
-	if ( !name.StartsWith( "levels/" ) || !index.ContainsKey( stem + ".ter" ) )
+	Dictionary<string, List<SceneData.Pose>> props = null;
+	if ( index.ContainsKey( stem + ".giz" ) )
+	{
+		try { props = new Gizmos( Read( stem + ".giz" ) ).Read(); }
+		catch ( InvalidDataException e ) { Console.WriteLine( $"{stem} {e.Message}" ); }
+	}
+	var payload = Read( name );
+	var scene = new SceneData( payload, props );
+	int ObjectsWithTriangles( int triangles, bool placed = true ) => scene.Draws.Where( d => !placed || d.Matrix < 0 ).GroupBy( d => d.Matrix )
+		.Count( group => group.Sum( d => BitConverter.ToInt32( payload, d.Mesh + 4 ) ) == triangles );
+	var terrain = index.ContainsKey( stem + ".ter" ) ? new Nu2.Terrain( Read( stem + ".ter" ), scene ) : null;
+	var batches = scene.Geometry( terrain );
+	if ( !batches.Values.Any( b => b.Indices.Count > 0 ) ) System.Threading.Interlocked.Increment( ref empty );
+	if ( !name.StartsWith( "levels/" ) || terrain == null )
 	{
 		System.Threading.Interlocked.Increment( ref models );
 		return;
 	}
-	var terrain = new Nu2.Terrain( Read( stem + ".ter" ) );
+
 	System.Threading.Interlocked.Increment( ref scenes );
+	if ( stem == "levels/bonus2/lego_city/lego_city" )
+	{
+		Check( props["Lrg_Tree_"].Count == 52 && props["Sml_Tree_"].Count == 25, "LEGO City trees" );
+		Check( ObjectsWithTriangles( 643, false ) == 59, "LEGO City flower high LOD" );
+		Check( props["lamp_"].Count == 18 && scene.InstanceCount == 225, "LEGO City lamp placements" );
+		Check( ObjectsWithTriangles( 2494 ) == 52 && ObjectsWithTriangles( 1478 ) == 25, "LEGO City tree high LOD" );
+	}
 	if ( stem != "levels/map/map/map" ) return;
+	Check( props["chair_01"].Count == 101 && props["glass1"].Count == 21, "Cantina furniture" );
+	Check( ObjectsWithTriangles( 216 ) >= 101, "Cantina chair high LOD" );
+	Check( scene.InstanceCount == 196, "Cantina placements" );
+	Console.WriteLine( $"{stem}: {scene.InstanceCount} props, {terrain.Indices.Count / 3} triangles" );
 	Check( scene.MeshCount == 1847 && scene.Textures.Count == 303, "Cantina NU20" );
-	Check( terrain.Indices.Count == 25962 * 3 && scene.Splines.ContainsKey( "start" ), "Cantina TER/start" );
+	Check( terrain.Indices.Count > 25962 * 3 && scene.Splines.ContainsKey( "start" ), "Cantina TER/start" );
 	foreach ( var episode in new[] { "I", "II", "III", "IV", "V", "VI" } )
 	{
 		var outbound = scene.Splines["door_to_Episode_" + episode];

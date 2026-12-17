@@ -18,8 +18,8 @@ internal sealed class LevelLoader( string file, string stem, string entrance = n
 
 	protected override void BuildScene()
 	{
-		var scene = new SceneData( Host.Read( file ) );
-		var collision = new Terrain( Host.Read( stem + ".ter" ) );
+		var scene = new SceneData( Host.Read( file ), Host.Props( stem ) );
+		var collision = new Terrain( Host.Read( stem + ".ter" ), scene );
 		model = scene.Build( "nu2/" + stem + "/world", collision );
 		var world = new GameObject( true, Title );
 		world.AddComponent<ModelRenderer>().Model = model;

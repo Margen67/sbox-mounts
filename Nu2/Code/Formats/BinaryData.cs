@@ -24,9 +24,9 @@ internal class BinaryData( byte[] data )
 		return count;
 	}
 
-	// TCS is Y-up. The hub's narrow doors measure ~0.55 units across.
+	// Swapping Y and Z changes handedness, so render and TER winding must reverse. The hub's narrow doors measure ~0.55 units across.
 	// At 160 inches/unit they have room for a standard player hull.
-	internal static Vector3 World( Vector3 v ) => new Vector3( v.x, -v.z, v.y ) * 160;
+	internal static Vector3 World( Vector3 v ) => new Vector3( v.x, v.z, v.y ) * 160;
 	protected Vector3 Point( int p ) => new( Float( p ), Float( p + 4 ), Float( p + 8 ) );
 	protected string Name( int p )
 	{
