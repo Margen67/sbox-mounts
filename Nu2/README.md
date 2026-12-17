@@ -22,6 +22,11 @@ map mount://lswtcs/levels/episode_i/negotiations/negotiations_a/negotiations_a.s
 * 1,217 standalone resources include 688 GHGs and 529 other GSCs. Four have no drawable meshes.
   Rigid parts use bind transforms where joint links are present. Skin deformation, scripted visibility,
   animation and vehicle assembly are incomplete. Standalone physics uses an approximate convex hull.
+* Display objects use the highest detail model in their LOD table. GIZ blowup records place static
+  props, including 101 Cantina chairs and 18 LEGO City lamps. Other scripted GIZ systems are incomplete.
+  The Asteroid Chase intro has an unsupported GIZ header and loads without those placements.
+* Collision includes static terrain, object-linked TER meshes and tall walls. Props without linked
+  collision use their visible triangles. Door meshes are excluded from linked collision for travel.
 * Embedded DDS images use the engine DDS loader. Rendering approximates the original materials
   with lit base color, primary UVs and partial transparency support. Lightmaps, reflections,
   animated effects and special object states can differ from the original. Doors can look closed.
@@ -44,7 +49,7 @@ For one-way chapters use the first console command above to return to the hub.
 all 20 had a viable landing, and a standard player activated 18 by walking through a trigger.
 The two remaining one-way triggers (door_custard and mission_door) lacked a walkable approach in the test.
 Some definitions have no matching spline or installed level, including the losttemple_a destination.
-Moving platforms, infinite walls, scripted puzzles, gates and surface properties are not reproduced.
+Platform motion, scripted puzzles, gates and surface properties are not reproduced.
 A full multiplayer map change and long-running scene unload behavior remain unverified.
 
 ## Development

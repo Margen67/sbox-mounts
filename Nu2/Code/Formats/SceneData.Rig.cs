@@ -7,8 +7,20 @@ internal sealed partial class SceneData
 	readonly Dictionary<int, Pose> poses = [];
 	readonly HashSet<int> hidden = [];
 
-	readonly record struct Pose( Vector3 X, Vector3 Y, Vector3 Z, Vector3 Origin )
+	internal readonly record struct Pose( Vector3 X, Vector3 Y, Vector3 Z, Vector3 Origin )
 	{
+		internal static Pose FromAngles( Vector3 origin, int x, int y, int z )
+		{
+			const float step = MathF.Tau / 65536;
+			float sx = MathF.Sin( x * step ), cx = MathF.Cos( x * step );
+			float sy = MathF.Sin( y * step ), cy = MathF.Cos( y * step );
+			float sz = MathF.Sin( z * step ), cz = MathF.Cos( z * step );
+			var yaw = new Pose( new( cy, 0, -sy ), new( 0, 1, 0 ), new( sy, 0, cy ), origin );
+			var pitch = new Pose( new( 1, 0, 0 ), new( 0, cx, sx ), new( 0, -sx, cx ), default );
+			var roll = new Pose( new( cz, sz, 0 ), new( -sz, cz, 0 ), new( 0, 0, 1 ), default );
+			return yaw.Combine( pitch ).Combine( roll );
+		}
+
 		internal Vector3 Rotate( Vector3 v ) => X * v.x + Y * v.y + Z * v.z;
 		internal Pose Combine( Pose child ) => new( Rotate( child.X ), Rotate( child.Y ), Rotate( child.Z ),
 			Origin + Rotate( child.Origin ) );

@@ -4,13 +4,16 @@ namespace Nu2;
 
 internal sealed partial class SceneData
 {
+	internal static bool NeedsBlending( int blend, int texture, float opacity ) =>
+		blend is 2 or 3 || (blend == 1 && (texture != ushort.MaxValue || opacity < 1));
+
 	internal sealed class Batch
 	{
 		internal readonly List<Vertex> Vertices = [];
 		internal readonly List<int> Indices = [];
 	}
 
-	internal Dictionary<int, Batch> Geometry()
+	internal Dictionary<int, Batch> Geometry( Terrain terrain = null )
 	{
 		var batches = new Dictionary<int, Batch>();
 		long total = 0;
@@ -35,12 +38,13 @@ internal sealed partial class SceneData
 
 			if ( !batches.TryGetValue( material, out var batch ) ) batches[material] = batch = new();
 			int offset = batch.Vertices.Count;
+			int firstIndex = batch.Indices.Count;
 			int flags = Int( material + 0x1f0 );
 			int Field( int packed, int full ) => (flags & packed) != 0 ? 4 : (flags & full) != 0 ? 12 : 0;
 			int normal = Field( 0x880008, 4 );
 			int color = 12 + normal + Field( 0x1000020, 16 ) + Field( unchecked((int)0x82000080), 64 );
 			int uv = color + Field( 256, 0 ) + Field( 0x600, 0 );
-			var pose = ReadPose( matrix );
+			var pose = matrix < 0 ? instances[~matrix] : ReadPose( matrix );
 			if ( poses.TryGetValue( matrix, out var parent ) ) pose = parent.Combine( pose );
 
 			for ( int i = 0; i < count; i++ )
@@ -60,12 +64,12 @@ internal sealed partial class SceneData
 				batch.Vertices.Add( new Vertex
 				{
 					Position = World( pose.Rotate( Point( p ) ) + pose.Origin ),
-					Normal = direction, Tangent = new Vector4( tangent, 1 ), TexCoord0 = tex, Color = tint
+					Normal = direction, Tangent = new Vector4( tangent, -1 ), TexCoord0 = tex, Color = tint
 				} );
 			}
 
 			int Index( int i ) => Short( ib.Offset + (start + i) * 2 );
-			bool mirror = pose.X.Cross( pose.Y ).Dot( pose.Z ) < 0;
+			bool mirror = pose.X.Cross( pose.Y ).Dot( pose.Z ) > 0;
 			for ( int i = 0; i < triangles; i++ )
 			{
 				int j = primitive == 6 ? i : i * 3;
@@ -76,6 +80,8 @@ internal sealed partial class SceneData
 				batch.Indices.Add( offset + b );
 				batch.Indices.Add( offset + c );
 			}
+			if ( matrix < 0 && terrain != null && !terrain.Colliders.Contains( matrix ) )
+				terrain.AddProp( batch, offset, firstIndex );
 		}
 		return batches;
 	}

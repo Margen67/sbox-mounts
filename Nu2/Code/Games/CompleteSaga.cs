@@ -76,6 +76,20 @@ public sealed class CompleteSaga : BaseGameMount
 		return entry.Read( stream );
 	}
 
+	internal Dictionary<string, List<SceneData.Pose>> Props( string stem )
+	{
+		if ( !entries.ContainsKey( stem + ".giz" ) ) return null;
+		try
+		{
+			return new Gizmos( Read( stem + ".giz" ) ).Read();
+		}
+		catch ( Exception e )
+		{
+			Log.Warning( $"{stem}.giz: {e.Message}" );
+			return null;
+		}
+	}
+
 	internal byte[] Lights( string stem ) => entries.ContainsKey( stem + ".rtl" ) ? Read( stem + ".rtl" ) : null;
 
 	internal string Definitions( string stem ) => entries.ContainsKey( stem + ".txt" )

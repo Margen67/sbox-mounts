@@ -11,7 +11,7 @@ internal sealed partial class SceneData
 	{
 		var builder = Model.Builder.WithName( path );
 		var images = new Dictionary<int, Texture>();
-		var batches = Geometry();
+		var batches = Geometry( terrain );
 		if ( !batches.Values.Any( b => b.Indices.Count > 0 ) ) throw new InvalidDataException( $"{path} has no drawable geometry" );
 		foreach ( var (mat, batch) in batches )
 		{
@@ -22,7 +22,22 @@ internal sealed partial class SceneData
 			material.Set( "g_tNormal", FlatNormal );
 			material.Set( "g_tAmbientOcclusion", Texture.White );
 			int alpha = Int( mat + 0x40 );
-			if ( (alpha & 15) is 1 or 2 or 3 ) material.SetFeature( "F_TRANSLUCENT", 1 );
+			int blend = alpha & 15;
+			// Flat LEGO pieces also use mode 1 with full material alpha. Keep
+			// depth writes for those so back faces cannot overwrite the front.
+			float opacity = Data[mat + 203] / 255f;
+			if ( NeedsBlending( blend, id, opacity ) )
+			{
+				material.SetFeature( "F_TRANSLUCENT", 1 );
+				if ( blend == 2 )
+				{
+					// Black contributes nothing to a glow. Approximate the vertex
+					// fade per batch as Standard only exposes an opacity scale.
+					material.SetFeature( "F_ADDITIVE_BLEND", 1 );
+					opacity *= batch.Vertices.Average( v => v.Color.a / 255f );
+				}
+				material.Set( "g_flOpacityScale", opacity );
+			}
 			else if ( ((alpha >> 20) & 255) == 5 ) material.SetFeature( "F_ALPHA_TEST", 1 );
 			if ( id < Textures.Count && Textures[id].Size > 0 && (Int( Textures[id].Offset + 112 ) & 0xfe00) == 0 )
 			{
