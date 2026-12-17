@@ -76,6 +76,8 @@ public sealed class CompleteSaga : BaseGameMount
 		return entry.Read( stream );
 	}
 
+	internal byte[] Lights( string stem ) => entries.ContainsKey( stem + ".rtl" ) ? Read( stem + ".rtl" ) : null;
+
 	internal string Definitions( string stem ) => entries.ContainsKey( stem + ".txt" )
 		? Encoding.Latin1.GetString( Read( stem + ".txt" ) ) : "";
 
