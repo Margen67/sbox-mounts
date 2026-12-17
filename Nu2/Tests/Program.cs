@@ -34,6 +34,17 @@ writer.Write( unchecked((0x811c9dc5u ^ 'A') * 0x199933u) );
 archive.Position = 0;
 var files = DatEntry.Index( "test", archive );
 Check( files["A"].Read( archive ).Single() == 42, "Hashed DAT lookup" );
+// Version 5 has 128 slots. Leave all but one empty.
+var rtl = new byte[4 + 128 * 140];
+rtl[0] = 5;
+rtl[4 + 88] = 2;
+BitConverter.GetBytes( 2f ).CopyTo( rtl, 4 + 4 );
+BitConverter.GetBytes( 0.5f ).CopyTo( rtl, 4 + 36 );
+BitConverter.GetBytes( 3f ).CopyTo( rtl, 4 + 64 );
+BitConverter.GetBytes( 0.75f ).CopyTo( rtl, 4 + 108 );
+var light = new LightFile( rtl ).Read().Single();
+Check( light.Position.z == 320 && light.Color.x == 0.375f && light.Range == 480, "RTL point light" );
+Reject( () => new LightFile( rtl[..^1] ).Read().ToArray() );
 Console.WriteLine( "Reader tests passed" );
 
 if ( args.Length == 0 ) return;
@@ -51,6 +62,10 @@ byte[] Read( string name )
 	using var stream = File.OpenRead( entry.Archive );
 	return entry.Read( stream );
 }
+
+var lighting = index.Keys.Where( n => n.EndsWith( ".rtl" ) ).ToArray();
+int lights = lighting.Sum( n => new LightFile( Read( n ) ).Read().Count() );
+Console.WriteLine( $"{lighting.Length} RTL files, {lights} lights" );
 
 int scenes = 0, models = 0, sounds = 0, empty = 0;
 Parallel.ForEach( index.Keys, new ParallelOptions { MaxDegreeOfParallelism = 3 }, name =>
