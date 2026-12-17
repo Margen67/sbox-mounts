@@ -47,6 +47,18 @@ Check( light.Position.z == 320 && light.Color.x == 0.375f && light.Range == 480,
 Reject( () => new LightFile( rtl[..^1] ).Read().ToArray() );
 Check( !SceneData.NeedsBlending( 1, ushort.MaxValue, 1 ), "Solid prop depth writes" );
 Check( SceneData.NeedsBlending( 1, 0, 1 ) && SceneData.NeedsBlending( 2, 40, 1 ), "Texture alpha and lamp glow" );
+var wall = new byte[88];
+wall[0] = 18;
+BitConverter.GetBytes( 0x12345678 ).CopyTo( wall, 4 );
+wall[8] = 2;
+BitConverter.GetBytes( 1f ).CopyTo( wall, 24 );
+wall[36] = 1;
+wall[40] = 16;
+wall[56] = 2;
+var sides = new Nu2.Terrain( wall, null ).Indices;
+Check( sides.SequenceEqual( new[] { 0, 1, 2, 0, 2, 1, 2, 1, 3, 2, 3, 1 } ), "Two-sided wall" );
+var filtered = SceneData.Downsample( [255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 0, 0, 255, 0, 0], 2, 2, true );
+Check( filtered.SequenceEqual( new byte[] { 128, 0, 128, 128 } ), "Alpha-weighted mip filter" );
 var quarter = SceneData.Pose.FromAngles( default, 0, 16384, 0 );
 Check( quarter.Rotate( new Vector3( 0, 0, 1 ) ).x > 0.999f, "GIZ quarter turn" );
 Reject( () => new Gizmos( [1, 0, 0, 0, 6, 0, 0, 0] ).Read() );
@@ -104,6 +116,11 @@ Parallel.ForEach( index.Keys, new ParallelOptions { MaxDegreeOfParallelism = 3 }
 	}
 
 	System.Threading.Interlocked.Increment( ref scenes );
+	if ( stem == "levels/episode_ii/pursuit/pursuit_a/pursuit_a" )
+	{
+		Check( scene.Levels( 143 ) == 1 && scene.Pixels( 143, out int w, out int h ).Length == 4194304
+			&& w == 1024 && h == 1024, "Pursuit single-level DDS" );
+	}
 	if ( stem == "levels/bonus2/lego_city/lego_city" )
 	{
 		Check( props["Lrg_Tree_"].Count == 52 && props["Sml_Tree_"].Count == 25, "LEGO City trees" );
@@ -112,6 +129,14 @@ Parallel.ForEach( index.Keys, new ParallelOptions { MaxDegreeOfParallelism = 3 }
 		Check( ObjectsWithTriangles( 2494 ) == 52 && ObjectsWithTriangles( 1478 ) == 25, "LEGO City tree high LOD" );
 	}
 	if ( stem != "levels/map/map/map" ) return;
+	var tank = batches.Single( pair => BitConverter.ToInt32( payload, pair.Key + 56 ) == 310 ).Value;
+	Check( tank.Vertices.Any( v => v.Color.b == 127 && v.Color.r == 50 && v.Color.a == 76 ), "Blue tank glass" );
+	Check( scene.Levels( 58 ) == 10 && scene.Levels( 59 ) == 10, "Supplied door mips" );
+	for ( int i = 0; i < scene.Levels( 58 ); i++ )
+	{
+		var surface = scene.Surface( 58, 59, out int w, out int h, i );
+		Check( w == (512 >> i) && h == w && surface.Length == w * h * 4, "Door surface mip" );
+	}
 	Check( props["chair_01"].Count == 101 && props["glass1"].Count == 21, "Cantina furniture" );
 	Check( ObjectsWithTriangles( 216 ) >= 101, "Cantina chair high LOD" );
 	Check( scene.InstanceCount == 196, "Cantina placements" );
