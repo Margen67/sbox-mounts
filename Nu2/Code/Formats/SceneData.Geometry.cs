@@ -7,16 +7,72 @@ internal sealed partial class SceneData
 	// PC vertex colors are BGRA. The material color field uses RGBA.
 	internal Color32 VertexTint( int p ) => new( Data[p + 2], Data[p + 1], Data[p], Data[p + 3] );
 
-	internal static bool NeedsBlending( int blend, int texture, float opacity ) =>
-		blend is 2 or 3 || (blend == 1 && (texture != ushort.MaxValue || opacity < 1));
+	bool OpaqueBase( int mat, Batch batch )
+	{
+		int id = Short( mat + 0x74 );
+		return Data[mat + 203] == 255 && batch.Vertices.All( v => v.Color.a >= 127 ) &&
+			(Levels( id ) == 0 || (Int( Textures[id].Offset + 84 ) == 0x31545844 &&
+				(Int( Textures[id].Offset + 80 ) & 1) == 0));
+	}
 
 	internal sealed class Batch
 	{
+		internal int Overlay;
 		internal readonly List<Vertex> Vertices = [];
 		internal readonly List<int> Indices = [];
 	}
 
-	static bool After( Vector3 a, Vector3 b ) =>
+	readonly record struct Part( int Material, Batch Batch, int Start, int Count, int FirstIndex, int EndIndex )
+	{
+		internal Vertex At( int i ) => Batch.Vertices[Start + i];
+	}
+
+	// Layered NU20 surfaces have a full pass, an overlay with matching vertices,
+	// and an alternate single-pass mesh which may use different triangle diagonals.
+	void MergeLayers( List<Part> parts )
+	{
+		foreach ( var group in parts.GroupBy( p => BBox.FromPoints( p.Batch.Vertices
+			.Skip( p.Start ).Take( p.Count ).Select( v => v.Position ) ) ) )
+		{
+			foreach ( var p in group )
+			{
+				int flags = Int( p.Material + 0x26c );
+				if ( (flags & 64) != 0 || (Int( p.Material + 64 ) & 15) == 2 ) continue;
+				HashSet<Vector3> positions = null;
+				foreach ( var other in group )
+				{
+					if ( other.Material == p.Material ) continue;
+					int variant = Int( other.Material + 0x26c );
+					if ( variant == (flags | 64) && Short( p.Material + 116 ) == Short( other.Material + 116 ) )
+					{
+						positions ??= Enumerable.Range( 0, p.Count ).Select( i => p.At( i ).Position ).ToHashSet();
+						if ( !positions.SetEquals( Enumerable.Range( 0, other.Count ).Select( i => other.At( i ).Position ) ) ) continue;
+					}
+					else
+					{
+						if ( (flags & 0x100000) == 0 || variant != flags || p.Count != other.Count ) continue;
+						int mode = Int( other.Material + 64 ) & 15;
+						if ( mode is not (1 or 2) || p.Batch.Overlay != 0 && p.Batch.Overlay != other.Material ) continue;
+						if ( !Enumerable.Range( 0, p.Count ).All( i => p.At( i ).Position == other.At( i ).Position ) ) continue;
+						if ( !Enumerable.Range( 0, p.Count ).Any( i => other.At( i ).Color.a < p.At( i ).Color.a ) ) continue;
+						p.Batch.Overlay = other.Material;
+						for ( int i = 0; i < p.Count; i++ )
+						{
+							var vertex = p.At( i );
+							var layer = other.At( i );
+							vertex.TexCoord1 = new Vector4( layer.TexCoord0.x, layer.TexCoord0.y, layer.Color.a / 127f, 0 );
+							p.Batch.Vertices[p.Start + i] = vertex;
+						}
+					}
+					// Preserve offsets until all parts have been visited.
+					for ( int i = other.FirstIndex; i < other.EndIndex; i++ ) other.Batch.Indices[i] = -1;
+				}
+			}
+		}
+		foreach ( var batch in parts.Select( p => p.Batch ).Distinct() ) batch.Indices.RemoveAll( i => i < 0 );
+	}
+
+	static bool SortsAfter( Vector3 a, Vector3 b ) =>
 		a.x != b.x ? a.x > b.x : a.y != b.y ? a.y > b.y : a.z > b.z;
 
 	// Secondary texture and lighting passes often redraw the same triangles.
@@ -35,9 +91,10 @@ internal sealed partial class SceneData
 				var a = batch.Vertices[ix[i]].Position;
 				var b = batch.Vertices[ix[i + 1]].Position;
 				var c = batch.Vertices[ix[i + 2]].Position;
-				if ( After( a, b ) ) (a, b) = (b, a);
-				if ( After( b, c ) ) (b, c) = (c, b);
-				if ( After( a, b ) ) (a, b) = (b, a);
+				// Rotate to the smallest corner without changing winding. Authored
+				// opposite faces are distinct when backface culling is enabled.
+				if ( SortsAfter( a, b ) && !SortsAfter( b, c ) ) (a, b, c) = (b, c, a);
+				else if ( SortsAfter( a, c ) ) (a, b, c) = (c, a, b);
 				if ( !seen.Add( (a, b, c) ) ) continue;
 				ix[write++] = ix[i];
 				ix[write++] = ix[i + 1];
@@ -50,6 +107,7 @@ internal sealed partial class SceneData
 	internal Dictionary<int, Batch> Geometry( Terrain terrain = null )
 	{
 		var batches = new Dictionary<int, Batch>();
+		var parts = new List<Part>();
 		long total = 0;
 		foreach ( var (mesh, material, matrix) in Draws )
 		{
@@ -88,7 +146,7 @@ internal sealed partial class SceneData
 				if ( normal == 4 && stride >= 16 )
 					n = new Vector3( Data[p + 12], Data[p + 13], Data[p + 14] ) / 127.5f - Vector3.One;
 				else if ( normal == 12 && stride >= 24 ) n = Point( p + 12 );
-				var tint = new Color32( 255, 255, 255, 255 );
+				var tint = new Color32( 127, 127, 127, 127 );
 				if ( (flags & 256) != 0 && color + 4 <= stride )
 					tint = VertexTint( p + color );
 				Vector2 tex = default;
@@ -121,13 +179,20 @@ internal sealed partial class SceneData
 				batch.Indices.Add( offset + b );
 				batch.Indices.Add( offset + c );
 			}
+			if ( terrain != null && (Int( material + 0x26c ) & 0x100040) != 0 )
+				parts.Add( new( material, batch, offset, count, firstIndex, batch.Indices.Count ) );
 			if ( matrix < 0 && terrain != null && !terrain.Colliders.Contains( matrix ) )
 				terrain.AddProp( batch, offset, firstIndex );
 		}
+		MergeLayers( parts );
 		if ( terrain != null ) RemoveOverdraw( batches, mat =>
 		{
 			int flags = Int( mat + 0x26c ), blend = Int( mat + 64 ) & 15;
-			if ( (flags & 0x100000) != 0 && blend != 0 ) return (flags & 64) != 0 ? 2 : 1;
+			if ( (flags & 0x100000) != 0 )
+			{
+				if ( blend == 2 || (blend == 1 && !OpaqueBase( mat, batches[mat] )) ) return 2;
+				return (flags & 64) != 0 ? 1 : 0;
+			}
 			if ( blend is 2 or 3 || (Int( mat + 64 ) & 0x4000) != 0 ) return 3;
 			return (flags & 64) != 0 ? 2 : 0;
 		} );

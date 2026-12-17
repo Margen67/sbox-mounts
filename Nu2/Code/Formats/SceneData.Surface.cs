@@ -106,44 +106,7 @@ internal sealed partial class SceneData
 		return rgba;
 	}
 
-	static int Gloss( byte[] pixels, int w, int h, int pixel, int width, int height )
-	{
-		int Sum( int x, int y )
-		{
-			int p = (y * w + x) * 4;
-			return pixels[p] + pixels[p + 1] + pixels[p + 2];
-		}
-		if ( w == width && h == height ) return Sum( pixel % width, pixel / width );
-		float u = Math.Clamp( (pixel % width + 0.5f) * w / width - 0.5f, 0, w - 1 );
-		float v = Math.Clamp( (pixel / width + 0.5f) * h / height - 0.5f, 0, h - 1 );
-		int x = (int)u, y = (int)v, x1 = Math.Min( x + 1, w - 1 ), y1 = Math.Min( y + 1, h - 1 );
-		float Row( int row ) => Sum( x, row ) * (1 - (u - x)) + Sum( x1, row ) * (u - x);
-		return (int)MathF.Round( Row( y ) * (1 - (v - y)) + Row( y1 ) * (v - y) );
-	}
-
-	internal byte[] Surface( int normal, int specular, out int width, out int height, int level = 0 )
-	{
-		var map = Pixels( normal, out width, out height, level );
-		var gloss = Pixels( specular, out int sw, out int sh, level );
-		bool flat = map == null;
-		if ( flat )
-		{
-			if ( gloss == null ) return null;
-			width = sw;
-			height = sh;
-			map = new byte[sw * sh * 4];
-		}
-		for ( int j = 0; j < map.Length; j += 4 )
-		{
-			// Inverse of Standard's hemi-octahedral tangent-space decode.
-			float x = flat ? 0 : map[j] - 127.5f, y = flat ? 0 : map[j + 1] - 127.5f;
-			float z = flat ? 127 : Math.Max( 1f, map[j + 2] - 127.5f );
-			float scale = 127f / (Math.Abs( x ) + Math.Abs( y ) + z);
-			map[j] = (byte)MathF.Round( 128 + (x + y) * scale );
-			map[j + 1] = (byte)MathF.Round( 128 + (x - y) * scale );
-			int roughness = gloss == null ? 184 : 228 - Gloss( gloss, sw, sh, j / 4, width, height ) / 4;
-			map[j + 2] = map[j + 3] = (byte)roughness;
-		}
-		return map;
-	}
+	// Bits 20..22 select the comparison. The eight-bit reference starts at bit 23.
+	internal static float Cutout( int alpha ) => (alpha & 15) == 10 || ((alpha >> 20) & 7) == 5
+		? ((alpha >> 23) & 255) / 255f : 0;
 }

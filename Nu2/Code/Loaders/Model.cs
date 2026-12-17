@@ -4,9 +4,6 @@ namespace Nu2;
 
 internal sealed partial class SceneData
 {
-	// Standard packs the tangent-space normal and surface roughness into one texture.
-	static readonly Texture FlatNormal = Texture.Create( 1, 1 ).WithData( new byte[] { 128, 128, 190, 190 } ).Finish();
-
 	static Texture Upload( int width, int height, List<byte[]> levels, ImageFormat format = ImageFormat.RGBA8888 )
 	{
 		return Texture.Create( width, height, format ).WithMipSource( levels.Count, request =>
@@ -28,7 +25,7 @@ internal sealed partial class SceneData
 		return Upload( width, height, levels );
 	}
 
-	Texture Diffuse( int id )
+	Texture Image( int id, bool color )
 	{
 		var (offset, size) = Textures[id];
 		int count = Levels( id );
@@ -38,7 +35,7 @@ internal sealed partial class SceneData
 		int width = Int( offset + 16 ), height = Int( offset + 12 );
 		if ( width is < 1 or > 16384 || height is < 1 or > 16384 ) throw new InvalidDataException( "Invalid DDS dimensions" );
 		if ( count == 1 && Pixels( id, out _, out _ ) is { } pixels )
-			return FilterSingleLevel( pixels, width, height, true );
+			return FilterSingleLevel( pixels, width, height, color );
 
 		// The generic DDS loader exposes only the base on some builds.
 		// Supply the original compressed blocks, including partial chains.
@@ -57,99 +54,80 @@ internal sealed partial class SceneData
 		return Upload( width, height, levels, format );
 	}
 
-	Texture BuildSurface( int normal, int specular )
+	static Texture LightTable( LightFile.Source[] lights )
 	{
-		var top = Surface( normal, specular, out int w, out int h );
-		if ( top == null ) return FlatNormal;
-		int count = Math.Max( Levels( normal ), Levels( specular ) );
-		if ( count <= 1 ) return FilterSingleLevel( top, w, h, false );
-		var levels = new List<byte[]> { top };
-		for ( int i = 1; i < count && (w >> i > 0 || h >> i > 0); i++ )
+		if ( lights.Length == 0 ) return Texture.Black;
+		using var data = new MemoryStream();
+		using var writer = new BinaryWriter( data );
+		foreach ( var light in lights )
 		{
-			var mip = Surface( normal, specular, out int mw, out int mh, i );
-			if ( mip == null || mw != Math.Max( 1, w >> i ) || mh != Math.Max( 1, h >> i ) ) break;
-			levels.Add( mip );
+			bool distant = light.Kind is LightFile.Type.Camera or LightFile.Type.Directional;
+			var vector = distant ? light.Direction : light.Position;
+			writer.Write( vector.x );
+			writer.Write( vector.y );
+			writer.Write( vector.z );
+			writer.Write( distant ? 0f : light.Range );
+			writer.Write( light.Color.x );
+			writer.Write( light.Color.y );
+			writer.Write( light.Color.z );
+			writer.Write( light.Kind == LightFile.Type.Ambient ? -1f : distant ? 0f : light.Inner );
 		}
-		return Upload( w, h, levels );
+		return Texture.Create( 2, lights.Length, ImageFormat.RGBA32323232F ).WithData( data.ToArray() ).Finish();
 	}
 
-	internal Model Build( string path, Terrain terrain )
+	internal Model Build( string path, Terrain terrain, LightFile.Source[] lights = null )
 	{
 		var builder = Model.Builder.WithName( path );
-		var images = new Dictionary<int, Texture>();
-		var surfaces = new Dictionary<(int, int), Texture>();
+		var images = new Dictionary<(int, bool), Texture>();
+		bool Available( int id ) => Levels( id ) > 0 && (Int( Textures[id].Offset + 112 ) & 0xfe00) == 0;
+		Texture ReadImage( int id, bool color )
+		{
+			if ( !Available( id ) ) return Texture.White;
+			if ( images.TryGetValue( (id, color), out var cached ) ) return cached;
+			return images[(id, color)] = Image( id, color );
+		}
+
+		lights ??= [];
+		var table = LightTable( lights );
 		var batches = Geometry( terrain );
 		if ( !batches.Values.Any( b => b.Indices.Count > 0 ) ) throw new InvalidDataException( $"{path} has no drawable geometry" );
 		foreach ( var (mat, batch) in batches )
 		{
 			if ( batch.Indices.Count == 0 ) continue;
-			int id = Short( mat + 0x74 );
-			var material = Material.Create( $"{path}_{mat}", "shaders/standard.shader" );
-			material.SetFeature( "F_RENDER_BACKFACES", 1 );
-			int normal = Int( mat + 0x100 ), specular = Int( mat + 0xfc );
-			if ( !surfaces.TryGetValue( (normal, specular), out var surface ) )
-				surfaces[(normal, specular)] = surface = BuildSurface( normal, specular );
-			material.Set( "g_tNormal", surface );
-			material.Set( "g_tAmbientOcclusion", Texture.White );
-			int alpha = Int( mat + 0x40 );
+			int id = Short( mat + 0x74 ), normal = Int( mat + 0x100 ), specular = Int( mat + 0xfc );
+			int shader = Int( mat + 0x26c ), alpha = Int( mat + 64 );
+			int flags = 0;
+			if ( (shader & 1) != 0 && Available( normal ) && (Int( mat + 0x1f0 ) & 0x30) != 0 )
+			{
+				flags |= 1;
+				if ( Int( Textures[normal].Offset + 84 ) == 0x35545844 ) flags |= 2;
+			}
+			if ( (shader & 0x1000) != 0 || lights.Length == 0 ) flags |= 4;
+			if ( (shader & 8) != 0 && ((shader & 0x1000) == 0 || shader < 0) )
+			{
+				flags |= 8;
+				if ( Available( specular ) ) flags |= 16;
+			}
+			var material = Material.Create( $"{path}_{mat}", "shaders/nu2/world.shader" );
+			material.Set( "g_tDiffuse", ReadImage( id, true ) );
+			if ( (flags & 1) != 0 ) material.Set( "g_tBump", ReadImage( normal, false ) );
+			if ( (flags & 16) != 0 ) material.Set( "g_tSpecular", ReadImage( specular, false ) );
+			if ( batch.Overlay != 0 )
+			{
+				flags |= (Int( batch.Overlay + 64 ) & 15) == 2 ? 64 : 32;
+				material.Set( "g_tOverlay", ReadImage( Short( batch.Overlay + 116 ), true ) );
+			}
+			material.Set( "g_tLights", table );
+			material.Set( "g_nLightCount", lights.Length );
+			material.Set( "g_nFlags", flags );
+			var tint = new Vector4( Data[mat + 200], Data[mat + 201], Data[mat + 202], Data[mat + 203] ) / 255f;
+			material.Set( "g_vTint", tint );
+			material.Set( "g_vSpecTint", new Vector3( Data[mat + 0x128], Data[mat + 0x129], Data[mat + 0x12a] ) / 255 );
+			var cut = Cutout( alpha );
+			material.Set( "g_vParams", new Vector4( cut, Float( mat + 0x130 ), Float( mat + 0x12c ), 0 ) );
+			if ( cut > 0 ) material.SetFeature( "F_CUTOUT", 1 );
 			int blend = alpha & 15;
-			// Flat LEGO pieces also use mode 1 with full material alpha. Keep
-			// depth writes for those so back faces cannot overwrite the front.
-			float opacity = Data[mat + 203] / 255f;
-			if ( blend == 1 ) opacity *= Math.Min( 1, batch.Vertices.Average( v => v.Color.a / 127f ) );
-			bool opaqueDxt = Levels( id ) > 0 && Int( Textures[id].Offset + 84 ) == 0x31545844
-				&& (Int( Textures[id].Offset + 80 ) & 1) == 0;
-			if ( NeedsBlending( blend, opaqueDxt ? ushort.MaxValue : id, opacity ) )
-			{
-				material.SetFeature( "F_TRANSLUCENT", 1 );
-				if ( blend == 2 )
-				{
-					// Black contributes nothing to a glow. Approximate the vertex
-					// fade per batch as Standard only exposes an opacity scale.
-					material.SetFeature( "F_ADDITIVE_BLEND", 1 );
-					opacity *= batch.Vertices.Average( v => v.Color.a / 255f );
-				}
-				material.Set( "g_flOpacityScale", opacity );
-			}
-			else if ( ((alpha >> 20) & 255) == 5 ) material.SetFeature( "F_ALPHA_TEST", 1 );
-			if ( id < Textures.Count && Textures[id].Size > 0 && (Int( Textures[id].Offset + 112 ) & 0xfe00) == 0 )
-			{
-				if ( !images.TryGetValue( id, out var texture ) )
-				{
-					try
-					{
-						texture = Diffuse( id );
-					}
-					catch ( Exception e ) when ( e is InvalidDataException or NotSupportedException )
-					{
-						Log.Warning( $"{path} texture {id}: {e.Message}" );
-						texture = Texture.White;
-					}
-					images[id] = texture;
-				}
-				material.Set( "g_tColor", texture );
-			}
-			else
-			{
-				material.Set( "g_tColor", Texture.White );
-				var tint = new Vector3( Data[mat + 200], Data[mat + 201], Data[mat + 202] ) / 255;
-				if ( (Int( mat + 0x1f0 ) & 256) != 0 )
-				{
-					var sum = Vector3.Zero;
-					foreach ( var v in batch.Vertices ) sum += new Vector3( v.Color.r, v.Color.g, v.Color.b );
-					tint *= (sum / (127f * batch.Vertices.Count)).Clamp( 0, 1 );
-				}
-				if ( Levels( Int( mat + 0x104 ) ) > 0 && Levels( Int( mat + 0x108 ) ) > 0 )
-				{
-					// Reflective LEGO pieces store a dark base under the environment pass.
-					float reflectivity = Math.Clamp( Float( mat + 0x12c ), 0, 1 );
-					material.Set( "g_flMetalness", reflectivity * 0.7f );
-					material.Set( "g_flRoughnessScaleFactor", 2f );
-					tint /= Math.Max( 0.01f, Math.Max( tint.x, Math.Max( tint.y, tint.z ) ) );
-					tint = new( MathF.Sqrt( tint.x ), MathF.Sqrt( tint.y ), MathF.Sqrt( tint.z ) );
-				}
-				material.Set( "g_vColorTint", tint );
-			}
+			if ( blend == 2 || (blend == 1 && !OpaqueBase( mat, batch )) ) material.SetFeature( "F_BLENDING", blend );
 			var mesh = new Mesh( material ) { Bounds = BBox.FromPoints( batch.Vertices.Select( v => v.Position ) ) };
 			mesh.CreateVertexBuffer<Vertex>( batch.Vertices.Count, batch.Vertices.ToArray() );
 			mesh.CreateIndexBuffer( batch.Indices.Count, batch.Indices.ToArray() );
