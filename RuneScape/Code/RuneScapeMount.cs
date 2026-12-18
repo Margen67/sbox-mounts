@@ -57,9 +57,20 @@ internal sealed class GoblinPrefab : ResourceLoader<RuneScapeMount>
 			var renderer = root.AddComponent<SkinnedModelRenderer>();
 			renderer.Model = Model.Load( model );
 			renderer.UseAnimGraph = false;
-			var mover = root.AddComponent<CharacterController>();
-			mover.Height = 48;
-			mover.Radius = 12;
+			var hitboxes = root.AddComponent<ModelHitboxes>();
+			hitboxes.Renderer = renderer;
+			hitboxes.Target = root;
+
+			// Weapon traces skip this hull and test the animated bones instead.
+			var hull = new GameObject( root, true, "Movement hull" );
+			hull.Tags.Add( "playercontroller" );
+			var collider = hull.AddComponent<BoxCollider>();
+			collider.Center = Vector3.Up * 24;
+			collider.Scale = new Vector3( 24, 24, 48 );
+			var mover = root.AddComponent<Rigidbody>();
+			mover.MassOverride = 26.5f;
+			mover.EnableImpactDamage = false;
+			mover.Locking = new PhysicsLock { Pitch = true, Roll = true };
 			var npc = root.AddComponent<LumbridgeGoblin>();
 			npc.Renderer = renderer;
 			npc.Mover = mover;
