@@ -1,10 +1,12 @@
+using Sandbox.Npcs;
+
 namespace RuneScape;
 
-public sealed class LumbridgeGoblin : Component, Component.IDamageable
+public sealed class LumbridgeGoblin : BaseNpc
 {
-	[Property] public SkinnedModelRenderer Renderer { get; set; }
+	internal const float Size = 1.3f;
 	[Property] public Rigidbody Mover { get; set; }
-	[Sync] public int Health { get; private set; } = 5;
+	bool dying;
 	PlayerController victim;
 	TimeUntil cooldown, impact, busy;
 	float deathTime;
@@ -12,6 +14,7 @@ public sealed class LumbridgeGoblin : Component, Component.IDamageable
 
 	protected override void OnStart()
 	{
+		base.OnStart();
 		if ( !IsProxy ) Play( "idle" );
 	}
 
@@ -25,22 +28,36 @@ public sealed class LumbridgeGoblin : Component, Component.IDamageable
 		if ( clip is "idle" or "walk" || Application.IsHeadless ) return;
 		var file = SoundFile.Load( $"mount://rs530/sounds/{clip}.vsnd" );
 		var sound = Sound.PlayFile( file );
-		if ( sound.IsValid() ) sound.Position = WorldPosition + Vector3.Up * 30;
+		if ( sound.IsValid() ) sound.Position = WorldPosition + Vector3.Up * 30 * Size;
 	}
 
-	void IDamageable.OnDamage( in DamageInfo damage )
+	protected override void OnDamaging( Component.IDamageable.DamageEvent damage )
 	{
-		if ( IsProxy || Health <= 0 || damage.Damage <= 0 ) return;
-		Health = Math.Max( 0, Health - (int)MathF.Ceiling( damage.Damage / 10f ) );
-		if ( Health > 0 && current == "attack" && !busy ) return;
+		base.OnDamaging( damage );
+		if ( damage.AcceptedDamage > 0 )
+			damage.AcceptedDamage = MathF.Ceiling( damage.AcceptedDamage / 10f );
+	}
+
+	protected override void OnDamaged( Component.IDamageable.DamageEvent damage )
+	{
+		base.OnDamaged( damage );
+		if ( Health <= 0 || current == "attack" && !busy ) return;
 		victim = null;
-		Play( Health == 0 ? "death" : "hurt" );
+		Play( "hurt" );
 		busy = 0.35f;
+	}
+
+	protected override bool BeginDeathSequence( Component.IDamageable.DeathEvent death )
+	{
+		dying = true;
+		victim = null;
+		Play( "death" );
+		return true;
 	}
 
 	bool Visible( PlayerController player )
 	{
-		var lift = Vector3.Up * 30;
+		var lift = Vector3.Up * 30 * Size;
 		var trace = Scene.Trace.Ray( WorldPosition + lift, player.WorldPosition + lift )
 			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run();
 		return !trace.Hit || trace.GameObject?.GetComponentInParent<PlayerController>() == player;
@@ -49,16 +66,15 @@ public sealed class LumbridgeGoblin : Component, Component.IDamageable
 	protected override void OnFixedUpdate()
 	{
 		if ( IsProxy ) return;
-		if ( Health <= 0 )
+		if ( dying )
 		{
 			deathTime += Time.Delta;
-			if ( deathTime >= 1.8f ) Ragdoll();
+			if ( deathTime >= 1.8f ) FinishDeath();
 			return;
 		}
 
 		// Leave airborne and frozen bodies under physics control.
-		if ( !Mover.MotionEnabled || Mover.Velocity.z > 10 || !Scene.Trace.Ray( WorldPosition + Vector3.Up * 2, WorldPosition - Vector3.Up * 3 )
-			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run().Hit )
+		if ( PhysicsCarrier.IsValid() || !Mover.MotionEnabled || IsAirborne )
 		{
 			victim = null;
 			if ( current != "idle" && busy ) Play( "idle" );
@@ -112,22 +128,4 @@ public sealed class LumbridgeGoblin : Component, Component.IDamageable
 		Mover.Velocity += (velocity - Mover.Velocity.WithZ( 0 )).ClampLength( 900 * Time.Delta );
 	}
 
-	void Ragdoll()
-	{
-		Mover.Enabled = false;
-		var corpse = new GameObject( false, "Goblin corpse" );
-		corpse.Tags.Add( "ragdoll", "removable" );
-		corpse.WorldTransform = Renderer.WorldTransform;
-		var skin = corpse.AddComponent<SkinnedModelRenderer>();
-		skin.Model = Renderer.Model;
-		skin.CopyFrom( Renderer );
-		skin.UseAnimGraph = false;
-		var physics = corpse.AddComponent<ModelPhysics>();
-		physics.Renderer = skin;
-		physics.Model = skin.Model;
-		using ( Scene.BatchGroup() ) corpse.Enabled = true;
-		physics.CopyBonesFrom( Renderer, true );
-		corpse.NetworkSpawn( true, null );
-		GameObject.Destroy();
-	}
 }

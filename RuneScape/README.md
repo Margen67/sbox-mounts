@@ -23,3 +23,7 @@ The level 2 goblin is NPC 1769, found near tile (3264, 3249). Base animation set
 The goblin engages the nearest visible PlayerController inside 480 units. It moves directly toward the target and checks range and sight again at impact. Each 10 points of incoming Sandbox damage cost one HP, rounded up. The hit reaction can be interrupted. The death sequence excludes the final 300-tick shrink frame. After the visible 90 ticks the last pose transfers to a 13-body ragdoll.
 
 The rig approximates cache skin groups with rigid bones. Rendering uses face colors without the procedural texture layers. Combat uses s&box movement and damage, with no server connection, pathfinding, loot or combat rolls.
+
+The 1.3× size applies to mesh positions, bone pivots, hitboxes and physics shapes. The standard shader lights the face palette. Variable-duration keys use Transform.Lerp at 50 Hz and the engine interpolates between those samples. BaseNpc and a physics-mode NavigationLayer provide ground detection, carry state, landing and wall damage, damage events and the final ragdoll. Pursuit still uses direct steering. Hitboxes and physics bodies use the engine flesh surface for effects.
+
+For a smoke test, spawn on flat ground, verify melee and bullet hits, then lift with the physgun and drop or throw against a wall. Check that a lethal hit plays the visible death clip for 1.8 seconds before the body goes limp at full size.
