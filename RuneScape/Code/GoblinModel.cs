@@ -20,10 +20,11 @@ internal sealed class GoblinModel : ResourceLoader<RuneScapeMount>
 	protected override object Load()
 	{
 		using var input = new BinaryReader( new MemoryStream( RuneScapeMount.Data( "goblin" ), false ) );
-		Vector3 Vector() => new( input.ReadSingle(), input.ReadSingle(), input.ReadSingle() );
+		Vector3 Vector() => LumbridgeGoblin.Size * new Vector3( input.ReadSingle(), input.ReadSingle(), input.ReadSingle() );
 		if ( input.ReadUInt32() != 0x31424f47 ) throw new InvalidDataException();
 		int count = input.ReadInt32(), bodies = input.ReadInt32(), points = input.ReadInt32(), faces = input.ReadInt32();
-		var model = Model.Builder.WithName( Path );
+		var flesh = GameResource.Load<Surface>( "surfaces/flesh.surface" );
+		var model = Model.Builder.WithName( Path ).WithSurface( "flesh" );
 		var hitboxes = model.AddHitboxSet();
 		var bones = new ModelBuilder.Bone[count];
 		var parent = new int[count];
@@ -37,8 +38,8 @@ internal sealed class GoblinModel : ResourceLoader<RuneScapeMount>
 			string name = $"part{i}";
 			bones[i] = new ModelBuilder.Bone( name, p < 0 ? null : bones[p].Name, bind[i].Position, Rotation.Identity );
 			if ( i >= bodies ) continue;
-			hitboxes.AddBox( $"hit_{name}", name, new BBox( center - half, center + half ) );
-			var body = model.AddBody( i < 2 ? 5f : 1.5f, null, name ).SetBindPose( bind[i] ).SetDamping( 0.1f, 0.6f );
+			hitboxes.AddBox( $"hit_{name}", name, new BBox( center - half, center + half ) ).WithSurface( "flesh" );
+			var body = model.AddBody( i < 2 ? 5f : 1.5f, flesh, name ).SetBindPose( bind[i] ).SetDamping( 0.1f, 0.6f );
 			body.AddBox( half, new Transform( center ) );
 			if ( p >= 0 )
 				model.AddBallJoint( i, p, Transform.Zero, bind[p].ToLocal( bind[i] ), false )
@@ -77,29 +78,48 @@ internal sealed class GoblinModel : ResourceLoader<RuneScapeMount>
 				};
 			}
 		}
-		var material = Material.Create( $"{Path}_skin.vmat", "simple_color" );
+		var material = Material.Create( $"{Path}_skin.vmat", "standard" );
 		material.Set( "g_tColor", Texture.Create( 64, 64 ).WithData( pixels ).Finish() );
-		material.Attributes.Set( "NeedsLightProbe", true );
-		var mesh = new Mesh( material ) { Bounds = BBox.FromPositionAndSize( Vector3.Zero, 128 ) };
+		material.Set( "g_tNormal", Texture.Create( 1, 1 ).WithData( new byte[] { 128, 128, 255, 255 } ).Finish() );
+		material.Set( "g_tRoughness", Texture.White );
+		material.Set( "g_tAmbientOcclusion", Texture.White );
+		var mesh = new Mesh( material ) { Bounds = BBox.FromPositionAndSize( Vector3.Zero, 180 ) };
 		mesh.CreateVertexBuffer( vertices.Length, vertices );
 		mesh.CreateIndexBuffer( indices.Length, indices );
 		model.AddMesh( mesh );
 
 		var world = new Transform[count];
-		var local = new Transform[count];
+		var sample = new Transform[count];
 		foreach ( var name in new[] { "idle", "walk", "attack", "hurt", "death" } )
 		{
-			var animation = model.AddAnimation( name, 50 ).WithLooping( name is "idle" or "walk" );
+			bool loop = name is "idle" or "walk";
+			var animation = model.AddAnimation( name, 50 ).WithLooping( loop ).WithInterpolationDisabled( false );
 			int frames = input.ReadUInt16();
+			var poses = new Transform[frames][];
+			var durations = new int[frames];
 			for ( int f = 0; f < frames; f++ )
 			{
-				int ticks = input.ReadUInt16();
+				durations[f] = input.ReadUInt16();
+				var local = poses[f] = new Transform[count];
 				for ( int i = 0; i < count; i++ )
 				{
 					world[i] = new Transform( Vector(), Rotation.LookAt( Vector().Normal, Vector().Normal ) );
 					local[i] = parent[i] < 0 ? world[i] : world[parent[i]].ToLocal( world[i] );
 				}
-				for ( int t = 0; t < ticks; t++ ) animation.AddFrame( local );
+			}
+
+			// Expand variable-duration cache keys to a uniform timeline. Hold the last
+			// non-looping pose so the death animation hands off at full size.
+			for ( int f = 0; f < frames; f++ )
+			{
+				var next = poses[f + 1 < frames ? f + 1 : loop ? 0 : f];
+				for ( int t = 0; t < durations[f]; t++ )
+				{
+					float fraction = (float)t / durations[f];
+					for ( int i = 0; i < count; i++ )
+						sample[i] = Transform.Lerp( poses[f][i], next[i], fraction, true );
+					animation.AddFrame( sample );
+				}
 			}
 		}
 		return model.Create();

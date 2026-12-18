@@ -1,3 +1,5 @@
+using Sandbox.Npcs.Layers;
+
 namespace RuneScape;
 
 public sealed partial class RuneScapeMount : BaseGameMount
@@ -65,13 +67,23 @@ internal sealed class GoblinPrefab : ResourceLoader<RuneScapeMount>
 			var hull = new GameObject( root, true, "Movement hull" );
 			hull.Tags.Add( "playercontroller" );
 			var collider = hull.AddComponent<BoxCollider>();
-			collider.Center = Vector3.Up * 24;
-			collider.Scale = new Vector3( 24, 24, 48 );
+			collider.Surface = GameResource.Load<Surface>( "surfaces/flesh.surface" );
+			collider.Center = Vector3.Up * 24 * LumbridgeGoblin.Size;
+			collider.Scale = new Vector3( 24, 24, 48 ) * LumbridgeGoblin.Size;
 			var mover = root.AddComponent<Rigidbody>();
 			mover.MassOverride = 26.5f;
 			mover.EnableImpactDamage = false;
 			mover.Locking = new PhysicsLock { Pitch = true, Roll = true };
+			var agent = root.AddComponent<NavMeshAgent>();
+			agent.Radius = 12 * LumbridgeGoblin.Size;
+			agent.Height = 48 * LumbridgeGoblin.Size;
+			var navigation = root.AddComponent<NavigationLayer>();
+			navigation.MovementMode = NavigationLayer.MovementModes.Physics;
+			navigation.RunSpeed = 85;
 			var npc = root.AddComponent<LumbridgeGoblin>();
+			npc.DisplayName = "Lumbridge Goblin";
+			npc.Health = npc.MaxHealth = 5;
+			npc.EyeHeight = 40 * LumbridgeGoblin.Size;
 			npc.Renderer = renderer;
 			npc.Mover = mover;
 		}
