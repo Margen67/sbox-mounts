@@ -12,6 +12,12 @@ internal sealed class Buffer530( byte[] bytes, int offset = 0 )
 	public int Byte() => bytes[cursor++];
 	public int Short() => Byte() << 8 | Byte();
 	public int Int() => Short() << 16 | Short();
+	public string Text()
+	{
+		int start = cursor;
+		while ( Byte() != 0 ) { }
+		return System.Text.Encoding.Latin1.GetString( bytes, start, cursor - start - 1 );
+	}
 	public int Smart() => bytes[cursor] < 128 ? Byte() - 64 : Short() - 49152;
 	public byte[] Take( int length )
 	{
@@ -37,11 +43,14 @@ internal sealed class Buffer530( byte[] bytes, int offset = 0 )
 // archives needed while constructing that resource.
 internal sealed class Cache530( BaseFileSystem fs )
 {
-	const string Prefix = "mounts/RuneScape/cache/main_file_cache.";
+	const string Root = "mounts/RuneScape/Assets/rs530/";
+	const string Prefix = Root + "cache/main_file_cache.";
+	const string ConfigPath = Root + "configs/npc_configs.json";
+	public Stream Configs() => fs.OpenRead( ConfigPath );
 	readonly Dictionary<int, Dictionary<int, int[]>> tables = new();
 	readonly Dictionary<(int, int), Dictionary<int, byte[]>> archives = new();
 
-	public static bool Available( BaseFileSystem fs ) => fs != null && fs.FileExists( Prefix + "dat2" )
+	public static bool Available( BaseFileSystem fs ) => fs != null && fs.FileExists( ConfigPath ) && fs.FileExists( Prefix + "dat2" )
 		&& new[] { 0, 1, 2, 4, 7, 18, 20, 255 }.All( i => fs.FileExists( Prefix + "idx" + i ) );
 
 	public byte[] Group( int index, int group )
@@ -93,7 +102,7 @@ internal sealed class Cache530( BaseFileSystem fs )
 		return result;
 	}
 
-	int[] FileIds( int index, int group )
+	public Dictionary<int, int[]> Table( int index )
 	{
 		if ( !tables.TryGetValue( index, out var table ) )
 		{
@@ -109,14 +118,14 @@ internal sealed class Cache530( BaseFileSystem fs )
 			for ( int i = 0; i < count; i++ ) table.Add( ids[i], r.Shorts( sizes[i], true ) );
 			tables.Add( index, table );
 		}
-		return table[group];
+		return table;
 	}
 
 	public Buffer530 File( int index, int group, int file )
 	{
 		if ( !archives.TryGetValue( (index, group), out var files ) )
 		{
-			var ids = FileIds( index, group );
+			var ids = Table( index )[group];
 			var data = Group( index, group );
 			files = new();
 			if ( ids.Length == 1 ) files.Add( ids[0], data );

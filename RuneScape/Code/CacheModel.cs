@@ -6,7 +6,7 @@ global using System.Threading.Tasks;
 
 namespace RuneScape;
 
-internal sealed class GoblinModel : ResourceLoader<RuneScapeMount>
+internal sealed class CacheModel( int id, NpcDefinition npc = null ) : ResourceLoader<RuneScapeMount>
 {
 	struct Vertex
 	{
@@ -30,12 +30,23 @@ internal sealed class GoblinModel : ResourceLoader<RuneScapeMount>
 
 	protected override object Load()
 	{
-		var rig = new GoblinRig( Host.Reader() );
-		rig.Read();
-		int count = rig.Parts.Count, faces = rig.Faces.Count;
-		if ( faces > 4096 ) throw new InvalidDataException( "Goblin palette overflow" );
+		var rig = new CacheRig( Host.Reader(), npc );
+		rig.Read( id );
+		if ( rig.Faces.Count == 0 ) return null;
+		var model = Model.Builder.WithName( Path );
+		var bounds = BBox.FromPoints( rig.Positions );
+		if ( npc == null )
+		{
+			model.AddMesh( MakeMesh( rig, bounds ) );
+			var half = bounds.Size * 0.5f;
+			model.AddCollisionBox( new Vector3( Math.Max( half.x, 0.5f ), Math.Max( half.y, 0.5f ), Math.Max( half.z, 0.5f ) ),
+				bounds.Center, Rotation.Identity );
+			return model.Create();
+		}
+
+		model.WithSurface( "flesh" );
+		int count = rig.Parts.Count;
 		var flesh = GameResource.Load<Surface>( "surfaces/flesh.surface" );
-		var model = Model.Builder.WithName( Path ).WithSurface( "flesh" );
 		var hitboxes = model.AddHitboxSet();
 		var bones = new ModelBuilder.Bone[count];
 
@@ -46,7 +57,12 @@ internal sealed class GoblinModel : ResourceLoader<RuneScapeMount>
 			int p = part.Parent;
 			bind[i] = new Transform( rig.Center( part.Pivot ) );
 			var center = rig.Center( part.Label ) - bind[i].Position;
-			var half = part.Half * LumbridgeGoblin.Size;
+			var half = part.Half * RuneNpc.Size;
+			if ( rig.Bodies == 1 && i == 0 )
+			{
+				center = bounds.Center - bind[i].Position;
+				half = new Vector3( Math.Max( bounds.Size.x / 2, 1 ), Math.Max( bounds.Size.y / 2, 1 ), Math.Max( bounds.Size.z / 2, 1 ) );
+			}
 			string name = $"part{i}";
 			bones[i] = new ModelBuilder.Bone( name, p < 0 ? null : bones[p].Name, bind[i].Position, Rotation.Identity );
 			if ( i >= rig.Bodies ) continue;
@@ -60,13 +76,54 @@ internal sealed class GoblinModel : ResourceLoader<RuneScapeMount>
 		model.AddBones( bones );
 		model.WithMass( 26.5f );
 
+		model.AddMesh( MakeMesh( rig, bounds ) );
+		foreach ( var (name, sequence) in rig.Clips )
+		{
+			if ( sequence is < 0 or >= 65535 ) continue;
+			try
+			{
+				var (ticks, poses) = rig.Sequence( sequence, name == "death" );
+				if ( poses.Length == 0 || ticks.Sum() <= 0 ) continue;
+				// AnimationBuilder uses a single frame rate. Keep the original clip
+				// duration and let the engine interpolate the cache's key poses.
+				float rate = 50f * poses.Length / ticks.Sum();
+				var animation = model.AddAnimation( name, rate ).WithLooping( name is "idle" or "walk" )
+					.WithInterpolationDisabled( false );
+				foreach ( var pose in poses ) animation.AddFrame( pose );
+			}
+			catch ( InvalidDataException e )
+			{
+				Log.Warning( $"NPC {npc.Id}, sequence {sequence}: {e.Message}" );
+			}
+		}
+		return model.Create();
+	}
+
+	Mesh MakeMesh( CacheRig rig, BBox bounds )
+	{
+		int faces = rig.Faces.Count;
 		var positions = rig.Positions;
 		var skin = rig.Skin;
 
 		// Sample the center of each face's palette entry.
-		var pixels = new byte[64 * 64 * 4];
+		int width = 64;
+		while ( width * width < faces ) width *= 2;
+		var pixels = new byte[width * width * 4];
 		var vertices = new Vertex[faces * 3];
 		var indices = new int[vertices.Length];
+		// Keep cache flat faces and sharp creases. Smooth only connected
+		// triangles sharing a source vertex, including across palette seams.
+		var normals = new Vector3[faces];
+		var adjacent = new List<int>[positions.Count];
+		for ( int i = 0; i < faces; i++ )
+		{
+			var (a, b, c, _) = rig.Faces[i];
+			normals[i] = Vector3.Cross( positions[b] - positions[a], positions[c] - positions[a] ).Normal;
+			if ( rig.Flat[i] ) continue;
+			(adjacent[a] ??= new()).Add( i );
+			(adjacent[b] ??= new()).Add( i );
+			(adjacent[c] ??= new()).Add( i );
+		}
 		for ( int i = 0; i < faces; i++ )
 		{
 			var (a, b, c, color) = rig.Faces[i];
@@ -74,52 +131,35 @@ internal sealed class GoblinModel : ResourceLoader<RuneScapeMount>
 			pixels[i * 4 + 1] = Channel( color, 0 );
 			pixels[i * 4 + 2] = Channel( color, -1.0 / 3 );
 			pixels[i * 4 + 3] = 255;
-			var normal = Vector3.Cross( positions[b] - positions[a], positions[c] - positions[a] ).Normal;
 			for ( int j = 0; j < 3; j++ )
 			{
 				int k = j == 0 ? a : j == 1 ? b : c;
+				var normal = normals[i];
+				if ( !rig.Flat[i] )
+				{
+					var sum = Vector3.Zero;
+					foreach ( int other in adjacent[k] )
+						if ( Vector3.Dot( normal, normals[other] ) >= 0.5f ) sum += normals[other];
+					if ( !sum.IsNearlyZero() ) normal = sum.Normal;
+				}
 				indices[i * 3 + j] = i * 3 + j;
 				vertices[i * 3 + j] = new Vertex
 				{
 					Position = positions[k], Normal = normal,
-					UV = new Vector2( i % 64 + 0.5f, i / 64 + 0.5f ) / 64,
+					UV = new Vector2( i % width + 0.5f, i / width + 0.5f ) / width,
 					Bones = new Color32( skin[k], 0, 0, 0 ), Weights = new Color32( 255, 0, 0, 0 )
 				};
 			}
 		}
 		var material = Material.Create( $"{Path}_skin.vmat", "standard" );
-		material.Set( "g_tColor", Texture.Create( 64, 64 ).WithData( pixels ).Finish() );
+		material.SetFeature( "F_RENDER_BACKFACES", 0 );
+		material.Set( "g_tColor", Texture.Create( width, width ).WithData( pixels ).Finish() );
 		material.Set( "g_tNormal", Texture.Create( 1, 1 ).WithData( new byte[] { 128, 128, 255, 255 } ).Finish() );
 		material.Set( "g_tRoughness", Texture.White );
 		material.Set( "g_tAmbientOcclusion", Texture.White );
-		var mesh = new Mesh( material ) { Bounds = BBox.FromPositionAndSize( Vector3.Zero, 180 ) };
+		var mesh = new Mesh( material ) { Bounds = bounds };
 		mesh.CreateVertexBuffer( vertices.Length, vertices );
 		mesh.CreateIndexBuffer( indices.Length, indices );
-		model.AddMesh( mesh );
-
-
-		var sample = new Transform[count];
-		foreach ( var (name, id) in rig.Clips )
-		{
-			bool loop = name is "idle" or "walk";
-			var animation = model.AddAnimation( name, 50 ).WithLooping( loop ).WithInterpolationDisabled( false );
-			var (durations, poses) = rig.Sequence( id, name == "death" );
-			int frames = poses.Length;
-
-			// Expand variable-duration cache keys to a uniform timeline. Hold the last
-			// non-looping pose so the death animation hands off at full size.
-			for ( int f = 0; f < frames; f++ )
-			{
-				var next = poses[f + 1 < frames ? f + 1 : loop ? 0 : f];
-				for ( int t = 0; t < durations[f]; t++ )
-				{
-					float fraction = (float)t / durations[f];
-					for ( int i = 0; i < count; i++ )
-						sample[i] = Transform.Lerp( poses[f][i], next[i], fraction, true );
-					animation.AddFrame( sample );
-				}
-			}
-		}
-		return model.Create();
+		return mesh;
 	}
 }
