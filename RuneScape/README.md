@@ -1,16 +1,24 @@
 # Lumbridge Goblin
 
-This experimental s&box mount reads a locally prepared revision 530 goblin. Keep the generated Code/PrivateCache.cs and the built DLL private.
+The rs530 mount reads a local revision 530 cache on demand. It never writes to the cache. The DLL contains only code.
 
-1. Run `python Prepare.py` with Python 3.10+ and the 2009Scape client closed. The default cache is `%USERPROFILE%\2009scape\cache\runescape`. Pass a different directory as the first argument if needed.
-2. Open RuneScape.sbproj for development. For a local installation, build it with ProjectBuild and copy package.local.runescape.dll into sbox/mounts/RuneScape.
+1. Build RuneScape.sbproj with s&box ProjectBuild. Copy package.local.runescape.dll to the sbox installation's `mounts\RuneScape` folder.
+2. From this directory run the following PowerShell command, adjusting the installation path as needed. The default cache is `%USERPROFILE%\2009scape\cache\runescape`. Use `-Cache` to specify another local directory.
+
+```powershell
+.\Connect-Cache.ps1 -Sbox 'C:\Program Files (x86)\Steam\steamapps\common\sbox'
+```
+
+The junction belongs under the installed mount, outside the source checkout. The mount uses the read-only Steam filesystem returned by `InitializeContext.GetFileSystem(590830)`. Windows tools can still write through the junction. Never delete its contents. Remove only the junction itself before cleaning or replacing the mount directory. Update the DLL in place.
+
 3. Restart s&box, enable 2009Scape and use the Sandbox console on a clear, flat spot.
+
 
 ```
 spawn mountprefab:mount://rs530/entities/npcs/lumbridge_goblin.prefab
 ```
 
-The level 2 goblin is NPC 1769, found near tile (3264, 3249). Base animation set 86 supplies idle and walk. The server configuration supplies 5 HP, a five-tick attack interval, max hit 1, the combat sequences and sound IDs. The Python reader handles the cache formats used by this NPC only.
+The level 2 goblin is NPC 1769, found near tile (3264, 3249). Base animation set 86 supplies idle and walk. The server configuration supplies 5 HP, a five-tick attack interval, max hit 1, the combat sequences and sound IDs. The C# readers support the cache formats needed by this NPC. The model loader reads NPC and animation definitions, mesh groups and skeletal frames. Each sound loader synthesizes its effect directly into PCM. Combat IDs and behavior are based on the server configuration and remain in code.
 
 | Action | Sequence | Effect |
 | --- | --- | --- |
