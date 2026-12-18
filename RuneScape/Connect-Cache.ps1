@@ -1,29 +1,47 @@
 param(
     [Parameter(Mandatory)][string] $Sbox,
-    [string] $Cache = "$HOME\2009scape\cache\runescape"
+    [string] $Cache = "$HOME\2009scape\cache\runescape",
+    [string] $Configs = "$PSScriptRoot\..\..\2009scape\Server\data\configs"
 )
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $Sbox).Path
-$source = (Resolve-Path -LiteralPath $Cache).Path
+$targets = @{
+    cache = (Resolve-Path -LiteralPath $Cache).Path
+    configs = (Resolve-Path -LiteralPath $Configs).Path
+}
 if (!(Test-Path -LiteralPath "$root\sbox.exe" -PathType Leaf)) {
     throw "Supply the sbox installation directory containing sbox.exe"
 }
 foreach ($suffix in 'dat2','idx0','idx1','idx2','idx4','idx7','idx18','idx20','idx255') {
-    if (!(Test-Path -LiteralPath "$source\main_file_cache.$suffix" -PathType Leaf)) {
-        throw "Missing main_file_cache.$suffix in $source"
+    if (!(Test-Path -LiteralPath (Join-Path $targets.cache "main_file_cache.$suffix") -PathType Leaf)) {
+        throw "Missing main_file_cache.$suffix"
     }
+}
+if (!(Test-Path -LiteralPath (Join-Path $targets.configs 'npc_configs.json') -PathType Leaf)) {
+    throw "Supply the configs directory containing npc_configs.json"
 }
 
-$folder = Join-Path $root 'mounts\RuneScape'
+$mount = Join-Path $root 'mounts\RuneScape'
+$folder = Join-Path $mount 'Assets\rs530'
 New-Item -ItemType Directory -Path $folder -Force | Out-Null
-$link = Join-Path $folder 'cache'
-$current = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue
-if ($current) {
-    if ($current.LinkType -ne 'Junction' -or $current.Target -notcontains $source) {
-        throw "Refusing to replace an existing directory or different link at $link"
+foreach ($name in $targets.Keys) {
+    $link = Join-Path $folder $name
+    $item = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue
+    if ($item) {
+        if ($item.LinkType -ne 'Junction' -or $item.Target -notcontains $targets[$name]) {
+            throw "Refusing to replace an existing directory or different link at $link"
+        }
+    } else {
+        New-Item -ItemType Junction -Path $link -Target $targets[$name] | Out-Null
     }
-} else {
-    New-Item -ItemType Junction -Path $link -Target $source | Out-Null
+    Write-Output "$link -> $($targets[$name])"
 }
-Write-Output "Cache junction ready at $link"
+
+# Only unlink the previous layout when it points at the same source.
+foreach ($name in $targets.Keys) {
+    $old = Get-Item -LiteralPath (Join-Path $mount $name) -Force -ErrorAction SilentlyContinue
+    if ($old.LinkType -in 'Junction','SymbolicLink' -and $old.Target -contains $targets[$name]) {
+        [System.IO.Directory]::Delete($old.FullName, $false)
+    }
+}

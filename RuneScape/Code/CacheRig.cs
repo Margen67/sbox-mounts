@@ -2,9 +2,10 @@ namespace RuneScape;
 
 // Decode the revision 530 skin groups into a rigid skeleton. All transforms
 // are applied in cache coordinates before converting to s&box world axes.
-internal sealed class GoblinRig( Cache530 cache )
+internal sealed class CacheRig( Cache530 cache, NpcDefinition npc )
 {
 	public readonly List<Vector3> Positions = new();
+	public readonly List<bool> Flat = new();
 	public readonly List<byte> Skin = new();
 	public readonly List<(int A, int B, int C, int Color)> Faces = new();
 	public readonly List<(int Label, int Parent, int Pivot, Vector3 Half)> Parts =
@@ -20,10 +21,10 @@ internal sealed class GoblinRig( Cache530 cache )
 	readonly Dictionary<int, List<double[]>> groups = new();
 	readonly Dictionary<int, (int Kind, byte[] Labels)[]> bases = new();
 
-	static Vector3 World( double[] p )
+	Vector3 World( double[] p )
 	{
 		const double scale = 0.34 * 125 / 128;
-		return new Vector3( (float)(-p[2] * scale), (float)(p[0] * scale), (float)(-p[1] * scale) ) * LumbridgeGoblin.Size;
+		return new Vector3( (float)(-p[2] * scale), (float)(p[0] * scale), (float)(-p[1] * scale) ) * (npc == null ? Vector3.One : RuneNpc.Size / 128 * new Vector3( npc.Width, npc.Width, npc.Height ));
 	}
 
 	static double[] Mean( List<double[]> points )
@@ -37,33 +38,36 @@ internal sealed class GoblinRig( Cache530 cache )
 
 	public Vector3 Center( int label ) => World( Mean( groups[label] ) );
 
-	public void Read()
+	public void Read( int model )
 	{
-		const int npc = 1769;
-		var r = cache.File( 18, npc >> 7, npc & 127 );
-		int bas = -1;
-		for ( int op = r.Byte(); op != 0; op = r.Byte() )
+		if ( npc == null )
 		{
-			switch ( op )
-			{
-				case 1:
-					foreach ( int id in r.Shorts( r.Byte() ) ) Mesh( id );
-					break;
-				case 2: case >= 30 and <= 34:
-					while ( r.Byte() != 0 ) { }
-					break;
-				case 12: case 100: case 101: case 119: r.Skip( 1 ); break;
-				case 40: case 41: r.Skip( 4 * r.Byte() ); break;
-				case 60: r.Skip( 2 * r.Byte() ); break;
-				case 95: case 97: case 98: r.Skip( 2 ); break;
-				case 127: bas = r.Short(); break;
-				default: throw new InvalidDataException( $"Unexpected NPC opcode {op}" );
-			}
+			Mesh( model, Vector3.Zero );
+			return;
 		}
-		var set = cache.File( 2, 32, bas );
-		if ( set.Byte() != 1 ) throw new InvalidDataException( "Missing base animations" );
-		Clips = [("idle",set.Short()), ("walk",set.Short()), ("attack",6185), ("hurt",6183), ("death",6182)];
+		for ( int i = 0; i < npc.Models.Length; i++ )
+			Mesh( npc.Models[i], npc.Offsets.GetValueOrDefault( i ) );
 
+		if ( Faces.Count == 0 ) return;
+		int idle = -1, walk = -1;
+		if ( npc.Bas >= 0 && cache.Table( 2 )[32].Contains( npc.Bas ) )
+		{
+			var set = cache.File( 2, 32, npc.Bas );
+			// Revision 530 stores the idle/walk pair last, after optional
+			// turning, movement and stance fields.
+			if ( set.Remaining >= 6 ) set.Skip( set.Remaining - 6 );
+			if ( set.Remaining == 6 && set.Byte() == 1 ) { idle = set.Short(); walk = set.Short(); }
+		}
+		Clips = [("idle",idle), ("walk",walk), ("attack",npc.Melee), ("hurt",npc.Hurt), ("death",npc.Death)];
+
+		// Only the Lumbridge rig has authored joint anchors. Other NPCs use
+		// a single physics body with their cache skin groups as child bones.
+		if ( npc.Id != 1769 )
+		{
+			Parts.Clear();
+			int root = groups.OrderByDescending( pair => pair.Value.Count ).First().Key;
+			Parts.Add( (root, -1, root, Vector3.Zero) );
+		}
 		Bodies = Parts.Count;
 		foreach ( int label in groups.Keys.OrderBy( x => x ) )
 		{
@@ -76,38 +80,43 @@ internal sealed class GoblinRig( Cache530 cache )
 		for ( int i = 0; i < Skin.Count; i++ ) Skin[i] = indices[Skin[i]];
 	}
 
-	void Mesh( int id )
+	void Mesh( int id, Vector3 translation )
 	{
 		var bytes = cache.Group( 7, id );
-		var footer = new Buffer530( bytes, bytes.Length - 23 );
+		bool modern = bytes[^1] == 255 && bytes[^2] == 255;
+		var footer = new Buffer530( bytes, bytes.Length - (modern ? 23 : 18) );
 		int vertices = footer.Short(), faces = footer.Short(), textures = footer.Byte();
 		int flags = footer.Byte(), priority = footer.Byte(), alpha = footer.Byte(), skins = footer.Byte();
-		int textured = footer.Byte(), labels = footer.Byte();
-		if ( labels != 1 ) throw new InvalidDataException( "Missing skin groups" );
+		int textured = modern ? footer.Byte() : 0, labels = footer.Byte();
 		int dx = footer.Short(), dy = footer.Short(), dz = footer.Short();
-		int indexSize = footer.Short(), mapSize = footer.Short();
-		var r = new Buffer530( bytes, textures );
+		int indexSize = footer.Short(), mapSize = modern ? footer.Short() : 0;
+		var r = new Buffer530( bytes, modern ? textures : 0 );
 		var mask = r.Take( vertices );
-		if ( (flags & 1) != 0 ) r.Skip( faces );
+		var modes = modern && (flags & 1) != 0 ? r.Take( faces ) : new byte[faces];
 		var codes = r.Take( faces );
 		if ( priority == 255 ) r.Skip( faces );
 		if ( skins != 0 ) r.Skip( faces );
-		var bones = r.Take( vertices );
+		if ( !modern && (flags & 1) != 0 ) modes = r.Take( faces );
+		var bones = labels == 1 ? r.Take( vertices ) : new byte[vertices];
 		var opacity = alpha != 0 ? r.Take( faces ) : new byte[faces];
 		var indices = new Buffer530( r.Take( indexSize ) );
 		if ( textured != 0 ) r.Skip( 2 * faces + mapSize );
 		var colors = r.Shorts( faces );
+		if ( !modern ) r.Skip( textures * 6 );
 		Buffer530[] axes = [new( r.Take( dx ) ), new( r.Take( dy ) ), new( r.Take( dz ) )];
 		int offset = Positions.Count;
-		var point = new double[3];
+		double[] point = [translation.x,translation.y,translation.z];
 		for ( int v = 0; v < vertices; v++ )
 		{
 			for ( int i = 0; i < 3; i++ )
 				if ( (mask[v] & (1 << i)) != 0 ) point[i] += axes[i].Smart();
-			if ( !groups.TryGetValue( bones[v], out var group ) ) groups[bones[v]] = group = new();
-			group.Add( point.ToArray() );
+			if ( npc != null )
+			{
+				if ( !groups.TryGetValue( bones[v], out var group ) ) groups[bones[v]] = group = new();
+				group.Add( point.ToArray() );
+			}
 			Positions.Add( World( point ) );
-			Skin.Add( bones[v] );
+			Skin.Add( npc == null ? (byte)0 : bones[v] );
 		}
 		int a = 0, b = 0, c = 0, last = 0;
 		for ( int i = 0; i < faces; i++ )
@@ -121,7 +130,12 @@ internal sealed class GoblinRig( Cache530 cache )
 				default: throw new InvalidDataException( "Invalid face code" );
 			}
 			c = last = last + indices.Smart();
-			if ( opacity[i] < 255 ) Faces.Add( (a + offset, b + offset, c + offset, colors[i]) );
+			if ( (uint)a >= vertices || (uint)b >= vertices || (uint)c >= vertices )
+				throw new InvalidDataException( $"Model {id}: invalid face {i}" );
+			if ( opacity[i] == 255 ) continue;
+			int color = npc?.Colors.GetValueOrDefault( colors[i], colors[i] ) ?? colors[i];
+			Faces.Add( (a + offset, b + offset, c + offset, color) );
+			Flat.Add( (modes[i] & 1) != 0 );
 		}
 	}
 
@@ -130,15 +144,15 @@ internal sealed class GoblinRig( Cache530 cache )
 		var r = cache.File( 20, id >> 7, id & 127 );
 		for ( int op = r.Byte(); op != 1; op = r.Byte() )
 		{
-			if ( op is 5 or 8 or 9 or 10 or 11 ) r.Skip( 1 );
+			if ( op is 6 or 7 ) r.Skip( 2 );
+			else if ( op is 5 or 8 or 9 or 10 or 11 ) r.Skip( 1 );
 			else if ( op is not (4 or 14 or 15 or 16) ) throw new InvalidDataException( $"Sequence opcode {op}" );
 		}
 		int count = r.Short();
 		var ticks = r.Shorts( count );
 		var ids = r.Shorts( count );
-		if ( death )
+		if ( death && ticks.Length > 1 && ticks[^1] == 300 )
 		{
-			if ( ticks[^1] != 300 ) throw new InvalidDataException( "Unexpected despawn frame" );
 			ticks = ticks[..^1];
 		}
 		var poses = new Transform[ticks.Length][];
