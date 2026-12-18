@@ -3,7 +3,7 @@ namespace RuneScape;
 public sealed class LumbridgeGoblin : Component, Component.IDamageable
 {
 	[Property] public SkinnedModelRenderer Renderer { get; set; }
-	[Property] public CharacterController Mover { get; set; }
+	[Property] public Rigidbody Mover { get; set; }
 	[Sync] public int Health { get; private set; } = 5;
 	PlayerController victim;
 	TimeUntil cooldown, impact, busy;
@@ -56,6 +56,14 @@ public sealed class LumbridgeGoblin : Component, Component.IDamageable
 			return;
 		}
 
+		// Leave airborne and frozen bodies under physics control.
+		if ( !Mover.MotionEnabled || Mover.Velocity.z > 10 || !Scene.Trace.Ray( WorldPosition + Vector3.Up * 2, WorldPosition - Vector3.Up * 3 )
+			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "trigger" ).Run().Hit )
+		{
+			victim = null;
+			if ( current != "idle" && busy ) Play( "idle" );
+			return;
+		}
 		Vector3 velocity = Vector3.Zero;
 		if ( victim.IsValid() && impact )
 		{
@@ -101,8 +109,7 @@ public sealed class LumbridgeGoblin : Component, Component.IDamageable
 			}
 			if ( current != next ) Play( next );
 		}
-		Mover.Velocity = velocity.WithZ( Mover.IsOnGround ? 0 : Mover.Velocity.z - 800 * Time.Delta );
-		Mover.Move();
+		Mover.Velocity += (velocity - Mover.Velocity.WithZ( 0 )).ClampLength( 900 * Time.Delta );
 	}
 
 	void Ragdoll()

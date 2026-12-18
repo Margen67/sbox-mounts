@@ -24,6 +24,7 @@ internal sealed class GoblinModel : ResourceLoader<RuneScapeMount>
 		if ( input.ReadUInt32() != 0x31424f47 ) throw new InvalidDataException();
 		int count = input.ReadInt32(), bodies = input.ReadInt32(), points = input.ReadInt32(), faces = input.ReadInt32();
 		var model = Model.Builder.WithName( Path );
+		var hitboxes = model.AddHitboxSet();
 		var bones = new ModelBuilder.Bone[count];
 		var parent = new int[count];
 		var bind = new Transform[count];
@@ -36,6 +37,7 @@ internal sealed class GoblinModel : ResourceLoader<RuneScapeMount>
 			string name = $"part{i}";
 			bones[i] = new ModelBuilder.Bone( name, p < 0 ? null : bones[p].Name, bind[i].Position, Rotation.Identity );
 			if ( i >= bodies ) continue;
+			hitboxes.AddBox( $"hit_{name}", name, new BBox( center - half, center + half ) );
 			var body = model.AddBody( i < 2 ? 5f : 1.5f, null, name ).SetBindPose( bind[i] ).SetDamping( 0.1f, 0.6f );
 			body.AddBox( half, new Transform( center ) );
 			if ( p >= 0 )
