@@ -2,44 +2,37 @@ using Sandbox.Npcs.Layers;
 
 namespace RuneScape;
 
-public sealed partial class RuneScapeMount : BaseGameMount
+public sealed class RuneScapeMount : BaseGameMount
 {
-	static partial void ReadLocal( string name, ref byte[] bytes );
-
-	internal static byte[] Data( string name )
-	{
-		byte[] bytes = null;
-		ReadLocal( name, ref bytes );
-		return bytes;
-	}
+	BaseFileSystem steam;
+	internal Cache530 Reader() => new( steam );
 
 	public override string Ident => "rs530";
 	public override string Title => "2009Scape";
 
-	protected override void Initialize( InitializeContext context ) => IsInstalled = true;
-	protected override void Shutdown() { }
+	protected override void Initialize( InitializeContext context )
+	{
+		// s&box exposes its Steam installation through a read-only filesystem.
+		steam = context.GetFileSystem( 590830 );
+		IsInstalled = Cache530.Available( steam );
+		if ( !IsInstalled ) Log.Warning( "Missing 2009Scape cache junction at mounts/RuneScape/cache" );
+	}
+
+	protected override void Shutdown() => steam = null;
 
 	protected override Task Mount( MountContext context )
 	{
-		if ( Data( "goblin" ) is null )
-		{
-			Log.Warning( "Run RuneScape/Prepare.py before mounting 2009Scape" );
-			return Task.CompletedTask;
-		}
+		if ( !IsInstalled ) return Task.CompletedTask;
 		context.Add( ResourceType.Model, "models/goblin.vmdl", new GoblinModel() );
-		foreach ( var sound in new[] { "attack", "hurt", "death" } )
-			context.Add( ResourceType.Sound, $"sounds/{sound}.vsnd", new GoblinSound( sound ) );
+		context.Add( ResourceType.Sound, "sounds/attack.vsnd", new GoblinSound( 469 ) );
+		context.Add( ResourceType.Sound, "sounds/hurt.vsnd", new GoblinSound( 472 ) );
+		context.Add( ResourceType.Sound, "sounds/death.vsnd", new GoblinSound( 471 ) );
 		var prefab = new GoblinPrefab();
 		prefab.Tags.Add( "npc" );
 		context.Add( ResourceType.PrefabFile, "entities/npcs/lumbridge_goblin.prefab", prefab );
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
-}
-
-internal sealed class GoblinSound( string name ) : ResourceLoader<RuneScapeMount>
-{
-	protected override object Load() => SoundFile.FromWav( Path, RuneScapeMount.Data( name ) );
 }
 
 internal sealed class GoblinPrefab : ResourceLoader<RuneScapeMount>

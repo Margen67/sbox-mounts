@@ -3,5 +3,5 @@
 /ProjectSettings/
 /Mounts/
 /Localization/
-__pycache__/
 /Code/PrivateCache.cs
+/cache/

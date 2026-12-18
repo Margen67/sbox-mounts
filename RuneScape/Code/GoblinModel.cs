@@ -17,27 +17,39 @@ internal sealed class GoblinModel : ResourceLoader<RuneScapeMount>
 		[VertexLayout.BlendWeight] public Color32 Weights;
 	}
 
+	static byte Channel( int hsl, double offset )
+	{
+		double h = ((hsl >> 10) + 0.5) / 64 + offset;
+		h -= Math.Floor( h );
+		double s = ((hsl >> 7 & 7) + 0.5) / 8;
+		double l = (hsl & 127) / 128.0;
+		double amplitude = s * Math.Min( l, 1 - l );
+		double weight = Math.Clamp( Math.Min( 6 * h, 4 - 6 * h ), 0, 1 );
+		return (byte)Math.Round( (l + amplitude * (2 * weight - 1)) * 255 );
+	}
+
 	protected override object Load()
 	{
-		using var input = new BinaryReader( new MemoryStream( RuneScapeMount.Data( "goblin" ), false ) );
-		Vector3 Vector() => LumbridgeGoblin.Size * new Vector3( input.ReadSingle(), input.ReadSingle(), input.ReadSingle() );
-		if ( input.ReadUInt32() != 0x31424f47 ) throw new InvalidDataException();
-		int count = input.ReadInt32(), bodies = input.ReadInt32(), points = input.ReadInt32(), faces = input.ReadInt32();
+		var rig = new GoblinRig( Host.Reader() );
+		rig.Read();
+		int count = rig.Parts.Count, faces = rig.Faces.Count;
+		if ( faces > 4096 ) throw new InvalidDataException( "Goblin palette overflow" );
 		var flesh = GameResource.Load<Surface>( "surfaces/flesh.surface" );
 		var model = Model.Builder.WithName( Path ).WithSurface( "flesh" );
 		var hitboxes = model.AddHitboxSet();
 		var bones = new ModelBuilder.Bone[count];
-		var parent = new int[count];
+
 		var bind = new Transform[count];
 		for ( int i = 0; i < count; i++ )
 		{
-			int p = parent[i] = input.ReadInt32();
-			bind[i] = new Transform( Vector() );
-			var center = Vector();
-			var half = Vector();
+			var part = rig.Parts[i];
+			int p = part.Parent;
+			bind[i] = new Transform( rig.Center( part.Pivot ) );
+			var center = rig.Center( part.Label ) - bind[i].Position;
+			var half = part.Half * LumbridgeGoblin.Size;
 			string name = $"part{i}";
 			bones[i] = new ModelBuilder.Bone( name, p < 0 ? null : bones[p].Name, bind[i].Position, Rotation.Identity );
-			if ( i >= bodies ) continue;
+			if ( i >= rig.Bodies ) continue;
 			hitboxes.AddBox( $"hit_{name}", name, new BBox( center - half, center + half ) ).WithSurface( "flesh" );
 			var body = model.AddBody( i < 2 ? 5f : 1.5f, flesh, name ).SetBindPose( bind[i] ).SetDamping( 0.1f, 0.6f );
 			body.AddBox( half, new Transform( center ) );
@@ -48,13 +60,8 @@ internal sealed class GoblinModel : ResourceLoader<RuneScapeMount>
 		model.AddBones( bones );
 		model.WithMass( 26.5f );
 
-		var positions = new Vector3[points];
-		var skin = new byte[points];
-		for ( int i = 0; i < points; i++ )
-		{
-			positions[i] = Vector();
-			skin[i] = input.ReadByte();
-		}
+		var positions = rig.Positions;
+		var skin = rig.Skin;
 
 		// Sample the center of each face's palette entry.
 		var pixels = new byte[64 * 64 * 4];
@@ -62,8 +69,10 @@ internal sealed class GoblinModel : ResourceLoader<RuneScapeMount>
 		var indices = new int[vertices.Length];
 		for ( int i = 0; i < faces; i++ )
 		{
-			int a = input.ReadUInt16(), b = input.ReadUInt16(), c = input.ReadUInt16();
-			for ( int j = 0; j < 3; j++ ) pixels[i * 4 + j] = input.ReadByte();
+			var (a, b, c, color) = rig.Faces[i];
+			pixels[i * 4] = Channel( color, 1.0 / 3 );
+			pixels[i * 4 + 1] = Channel( color, 0 );
+			pixels[i * 4 + 2] = Channel( color, -1.0 / 3 );
 			pixels[i * 4 + 3] = 255;
 			var normal = Vector3.Cross( positions[b] - positions[a], positions[c] - positions[a] ).Normal;
 			for ( int j = 0; j < 3; j++ )
@@ -88,25 +97,14 @@ internal sealed class GoblinModel : ResourceLoader<RuneScapeMount>
 		mesh.CreateIndexBuffer( indices.Length, indices );
 		model.AddMesh( mesh );
 
-		var world = new Transform[count];
+
 		var sample = new Transform[count];
-		foreach ( var name in new[] { "idle", "walk", "attack", "hurt", "death" } )
+		foreach ( var (name, id) in rig.Clips )
 		{
 			bool loop = name is "idle" or "walk";
 			var animation = model.AddAnimation( name, 50 ).WithLooping( loop ).WithInterpolationDisabled( false );
-			int frames = input.ReadUInt16();
-			var poses = new Transform[frames][];
-			var durations = new int[frames];
-			for ( int f = 0; f < frames; f++ )
-			{
-				durations[f] = input.ReadUInt16();
-				var local = poses[f] = new Transform[count];
-				for ( int i = 0; i < count; i++ )
-				{
-					world[i] = new Transform( Vector(), Rotation.LookAt( Vector().Normal, Vector().Normal ) );
-					local[i] = parent[i] < 0 ? world[i] : world[parent[i]].ToLocal( world[i] );
-				}
-			}
+			var (durations, poses) = rig.Sequence( id, name == "death" );
+			int frames = poses.Length;
 
 			// Expand variable-duration cache keys to a uniform timeline. Hold the last
 			// non-looping pose so the death animation hands off at full size.
