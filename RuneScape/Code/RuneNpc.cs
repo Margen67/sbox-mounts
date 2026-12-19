@@ -5,16 +5,22 @@ namespace RuneScape;
 
 public sealed class RuneNpc : BaseNpc, Component.IPressable
 {
-	internal const float Size = 1.3f;
+	[ConVar( "2009scape_scale", ConVarFlags.Saved, Min = 0.1f, Max = 5f, Help = "Scale for newly loaded 2009Scape meshes. Restart to refresh cached models." )]
+	public static float Size { get; set; } = 1.1f;
 	[Property] public Rigidbody Mover { get; set; }
 	[Property] public float AttackInterval { get; set; }
 	[Property] public int MaxHit { get; set; }
-	[Property] public bool HasSounds { get; set; }
+	[Property] public int[] Audio { get; set; } = [];
+	[Property] public bool Mobile { get; set; }
+	[Property] public bool Attackable { get; set; }
+	[Property] public bool Aggressive { get; set; }
+	[Property] public float Reach { get; set; }
+	PlayerController attacker;
 	[Sync] public GameObject Leader { get; private set; }
 	public bool Friendly => Faction == Factions.Ally;
 
-	bool IPressable.CanPress( IPressable.Event e ) => Friendly && !dying;
-	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) => !Friendly ? null :
+	bool IPressable.CanPress( IPressable.Event e ) => Friendly && Mobile && !dying;
+	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) => !Friendly || !Mobile ? null :
 		Leader.IsValid() ? new IPressable.Tooltip( "#npc.action.stop_following", "person_off", null )
 			: new IPressable.Tooltip( "#npc.action.follow", "follow_the_signs", null );
 
@@ -27,7 +33,7 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 	[Rpc.Host]
 	void ToggleFollow( GameObject source )
 	{
-		if ( !Friendly || dying || !source.IsValid() ) return;
+		if ( !Friendly || !Mobile || dying || !source.IsValid() ) return;
 		var player = source.Root.GetComponent<PlayerController>();
 		if ( !player.IsValid() || (Networking.IsActive && Rpc.Caller != null && player.Network.Owner != Rpc.Caller) ) return;
 		Leader = Leader == player.GameObject ? null : player.GameObject;
@@ -37,7 +43,7 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 
 	protected override BaseSchedule SelectSchedule()
 	{
-		if ( !Friendly || !Leader.IsValid() ) return base.SelectSchedule();
+		if ( !Friendly || !Mobile || !Leader.IsValid() ) return base.SelectSchedule();
 		var follow = GetSchedule<FollowSchedule>();
 		follow.Target = Leader;
 		return follow;
@@ -67,14 +73,21 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 		Renderer.Sequence.Name = clip;
 		Renderer.Sequence.Looping = clip is "idle" or "walk";
 		Renderer.Sequence.Time = 0;
-		if ( !HasSounds || clip is "idle" or "walk" || Application.IsHeadless ) return;
-		var file = SoundFile.Load( $"mount://rs530/sounds/{clip}.vsnd" );
+		int index = clip switch { "attack" => 0, "hurt" => 1, "death" => 2, _ => -1 };
+		if ( index < 0 || index >= Audio.Length || Audio[index] <= 0 || Application.IsHeadless ) return;
+		var file = SoundFile.Load( $"mount://2009scape/sounds/{Audio[index]}.vsnd" );
+		if ( !file.IsValid() ) return;
 		var sound = Sound.PlayFile( file );
 		if ( sound.IsValid() ) sound.Position = WorldPosition + Vector3.Up * 30 * Size;
 	}
 
 	protected override void OnDamaging( Component.IDamageable.DamageEvent damage )
 	{
+		if ( !Attackable || dying )
+		{
+			damage.Cancelled = true;
+			return;
+		}
 		base.OnDamaging( damage );
 		if ( damage.AcceptedDamage > 0 )
 			damage.AcceptedDamage = MathF.Ceiling( damage.AcceptedDamage / 10f );
@@ -82,7 +95,11 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 
 	protected override void OnDamaged( Component.IDamageable.DamageEvent damage )
 	{
+		if ( !Attackable || dying ) return;
 		base.OnDamaged( damage );
+		var source = damage.DamageInfo.Attacker;
+		if ( source.IsValid() && source.GetComponentInParent<PlayerController>() is { } player )
+			attacker = player;
 		if ( Health <= 0 || current == "attack" && !busy ) return;
 		victim = null;
 		if ( Renderer.Sequence.SequenceNames.Contains( "hurt" ) ) Play( "hurt" );
@@ -91,9 +108,15 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 
 	protected override bool BeginDeathSequence( Component.IDamageable.DeathEvent death )
 	{
-		if ( !Renderer.Sequence.SequenceNames.Contains( "death" ) ) return false;
+		if ( !Renderer.Sequence.SequenceNames.Contains( "death" ) )
+		{
+			Renderer.PlaybackRate = 0;
+			return false;
+		}
 		dying = true;
 		victim = null;
+		EndCurrentSchedule();
+		Movement?.Stop();
 		Play( "death" );
 		return true;
 	}
@@ -112,12 +135,17 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 		if ( dying )
 		{
 			deathTime += Time.Delta;
-			if ( deathTime >= Renderer.Sequence.Duration ) FinishDeath();
+			if ( deathTime >= Renderer.Sequence.Duration )
+			{
+				Renderer.PlaybackRate = 0;
+				FinishDeath();
+			}
 			return;
 		}
 
 		// Leave airborne and frozen bodies under physics control.
-		if ( PhysicsCarrier.IsValid() || !Mover.MotionEnabled || IsAirborne )
+		if ( !Mobile && !Attackable ) return;
+		if ( Mobile && (PhysicsCarrier.IsValid() || !Mover.MotionEnabled || IsAirborne) )
 		{
 			victim = null;
 			if ( current != "idle" && busy ) Play( "idle" );
@@ -146,7 +174,7 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 		{
 			var target = victim;
 			victim = null;
-			if ( WorldPosition.Distance( target.WorldPosition ) < 60 && Visible( target ) )
+			if ( WorldPosition.Distance( target.WorldPosition ) < Reach + 16 && Visible( target ) )
 				target.GameObject.GetComponentInParent<IDamageable>()?.OnDamage( new DamageInfo
 				{
 					Attacker = GameObject, Weapon = GameObject, Damage = MaxHit,
@@ -157,9 +185,10 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 		if ( busy )
 		{
 			PlayerController nearest = null;
-			float distance = 480;
+			float distance = Math.Max( 480, Reach + 16 );
 			foreach ( var player in Scene.GetAllComponents<PlayerController>() )
 			{
+				if ( !Aggressive && player != attacker ) continue;
 				float d = WorldPosition.Distance( player.WorldPosition );
 				if ( !player.Active || d >= distance || !Visible( player ) ) continue;
 				distance = d;
@@ -170,10 +199,13 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 			{
 				var direction = (nearest.WorldPosition - WorldPosition).WithZ( 0 ).Normal;
 				if ( !direction.IsNearlyZero() ) WorldRotation = Rotation.LookAt( direction );
-				if ( distance > 44 )
+				if ( distance > Reach )
 				{
-					velocity = direction * 85;
-					next = "walk";
+					if ( Mobile )
+					{
+						velocity = direction * 85;
+						next = "walk";
+					}
 				}
 				else if ( cooldown )
 				{
@@ -186,7 +218,7 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 			}
 			if ( current != next ) Play( next );
 		}
-		Mover.Velocity += (velocity - Mover.Velocity.WithZ( 0 )).ClampLength( 900 * Time.Delta );
+		if ( Mobile ) Mover.Velocity += (velocity - Mover.Velocity.WithZ( 0 )).ClampLength( 900 * Time.Delta );
 	}
 
 }
