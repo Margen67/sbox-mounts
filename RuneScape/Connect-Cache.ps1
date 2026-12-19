@@ -41,11 +41,9 @@ foreach ($name in $targets.Keys) {
 }
 
 # Only unlink the previous layout when it points at the same source.
-foreach ($base in @($mount, (Join-Path $mount 'Assets\rs530'))) {
-  foreach ($name in $targets.Keys) {
-    $old = Get-Item -LiteralPath (Join-Path $base $name) -Force -ErrorAction SilentlyContinue
+foreach ($name in $targets.Keys) {
+    $old = Get-Item -LiteralPath (Join-Path $mount $name) -Force -ErrorAction SilentlyContinue
     if ($old.LinkType -in 'Junction','SymbolicLink' -and $old.Target -contains $targets[$name]) {
         [System.IO.Directory]::Delete($old.FullName, $false)
     }
-}
 }
