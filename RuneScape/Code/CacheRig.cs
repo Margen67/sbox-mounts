@@ -5,6 +5,9 @@ namespace RuneScape;
 internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry entry = null )
 {
 	public readonly List<Vector3> Positions = new();
+	public readonly List<byte> Alpha = new();
+	public readonly List<int> Textures = new();
+	public readonly List<(int A,int B,int C)> Mapping = new();
 	public readonly List<bool> Flat = new();
 	public readonly List<byte> Skin = new();
 	public readonly List<(int A, int B, int C, int Color)> Faces = new();
@@ -121,10 +124,18 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 		var bones = labels == 1 ? r.Take( vertices ) : new byte[vertices];
 		var opacity = alpha != 0 ? r.Take( faces ) : new byte[faces];
 		var indices = new Buffer530( r.Take( indexSize ) );
-		if ( textured != 0 ) r.Skip( 2 * faces + mapSize );
+		int[] textureIds = textured != 0 ? r.Shorts( faces ) : new int[faces];
+		var map = new Buffer530( r.Take( mapSize ) );
 		var colors = r.Shorts( faces );
-		if ( !modern ) r.Skip( textures * 6 );
+		var mapping = new (int,int,int)[textures];
+		void TextureTriangles()
+		{
+			for ( int t = 0; t < textures; t++ )
+				if ( !modern || bytes[t] == 0 ) mapping[t] = (r.Short(),r.Short(),r.Short());
+		}
+		if ( !modern ) TextureTriangles();
 		Buffer530[] axes = [new( r.Take( dx ) ), new( r.Take( dy ) ), new( r.Take( dz ) )];
+		if ( modern ) TextureTriangles();
 		int offset = Positions.Count;
 		double[] point = [translation.x,translation.y,translation.z];
 		for ( int v = 0; v < vertices; v++ )
@@ -153,8 +164,19 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 			c = last = last + indices.Smart();
 			if ( (uint)a >= vertices || (uint)b >= vertices || (uint)c >= vertices )
 				throw new InvalidDataException( $"Model {id}: invalid face {i}" );
-			if ( opacity[i] == 255 ) continue;
+			int texture = modern ? textureIds[i]-1 : (modes[i]&2) != 0 ? colors[i] : -1;
+			int uv = texture < 0 ? -1 : !modern ? modes[i]>>2 : mapSize > 0 ? map.Byte()-1 : -1;
+			// RT4 GlModel drops triangleInfo 2. In the old format that bit
+			// instead indicates a texture reference.
+			if ( opacity[i] == 255 || (modern && modes[i] == 2) ) continue;
+			Alpha.Add( opacity[i] );
+			Textures.Add( entry?.Textures?.GetValueOrDefault(texture,texture) ?? texture );
+			var (u,v,w) = (uint)uv < textures ? mapping[uv] : (a,b,c);
+			if ( u == v || u == w || v == w || (uint)u >= vertices || (uint)v >= vertices || (uint)w >= vertices )
+				(u,v,w) = (a,b,c);
+			Mapping.Add( (offset+u,offset+v,offset+w) );
 			int color = (npc?.Colors ?? entry?.Colors)?.GetValueOrDefault( colors[i], colors[i] ) ?? colors[i];
+			if ( !modern && texture >= 0 ) color = 127;
 			Faces.Add( (a + offset, b + offset, c + offset, color) );
 			Flat.Add( (modes[i] & 1) != 0 );
 		}

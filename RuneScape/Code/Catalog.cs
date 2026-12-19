@@ -11,10 +11,15 @@ internal sealed class CatalogEntry( int id )
 	public int[] Models = [];
 	public Dictionary<int,int> Colors;
 	public Vector3 Scale = Vector3.One, Offset;
-	public bool Mirror, Weapon;
+	public bool Contour, Mirror, Weapon, Item, Melee, Shadow = true;
+	public int BlockWalk = 2;
+	public int Width = 1, Length = 1, Sound = -1, Range, DelayMin, DelayMax, AttackTicks;
+	public int[] RandomSounds = [];
+	public Dictionary<int,int> Shapes;
+	public Dictionary<int,int> Textures;
 	public int[] Variants;
 	int linked = -1;
-	public string Category => Weapon ? "weapons" : "objects";
+	public string Category => Weapon ? "weapons" : Item ? "items" : "objects";
 	public string Path => $"{Category}/{id}";
 	public string Model => $"models/{Category}/{id / 100:D3}/{id}.vmdl";
 
@@ -41,6 +46,8 @@ internal sealed class CatalogEntry( int id )
 					entry.Colors = form.Colors;
 					entry.Offset = form.Offset;
 					entry.Mirror = form.Mirror;
+					entry.Textures = form.Textures;
+					entry.Shapes = form.Shapes;
 					break;
 				}
 			}
@@ -49,13 +56,26 @@ internal sealed class CatalogEntry( int id )
 
 		using var input = cache.Configs( "item_configs" );
 		using var items = JsonDocument.Parse( input );
+		var equipment = new Dictionary<int,JsonElement>();
 		foreach ( var row in items.RootElement.EnumerateArray() )
+			if ( row.TryGetProperty( "equipment_slot", out var slot ) && slot.ToString() == "3" )
+				equipment[int.Parse( row.GetProperty( "id" ).ToString() )] = row;
+		foreach ( var (group, files) in cache.Table( 19 ) )
+		foreach ( int file in files )
 		{
-			// EquipmentSlot.WEAPON is slot 3. "Wield" alone includes shields and ammunition.
-			if ( !row.TryGetProperty( "equipment_slot", out var slot ) || slot.ToString() != "3" ) continue;
-			int item = int.Parse( row.GetProperty( "id" ).ToString() );
-			var entry = new CatalogEntry( item ) { Weapon = true };
-			entry.ReadItem( cache.File( 19, item >> 8, item & 255 ) );
+			int item = group * 256 + file;
+			var entry = new CatalogEntry( item ) { Item = true };
+			if ( equipment.TryGetValue( item, out var row ) )
+			{
+				entry.Weapon = true;
+				// WeaponInterface.WeaponInterfaces ordinals. Require an actual configured
+				// attack animation and speed, excluding projectiles and utility items.
+				entry.Melee = row.TryGetProperty( "weapon_interface", out var type ) &&
+					int.TryParse( type.ToString(), out var kind ) && kind is >= 1 and <= 11 or 14 or 15 or 22 or 23 &&
+					row.TryGetProperty( "attack_speed", out var speed ) && int.TryParse( speed.ToString(), out entry.AttackTicks ) && entry.AttackTicks > 0 &&
+					row.TryGetProperty( "attack_anims", out var clips ) && clips.ToString().Split( ',' ).Any( s => int.TryParse( s, out int clip ) && clip > 0 );
+			}
+			entry.ReadItem( cache.File( 19, group, file ) );
 			if ( entry.Models[0] < 0 && entry.linked >= 0 )
 				entry.ReadItem( cache.File( 19, entry.linked >> 8, entry.linked & 255 ) );
 			yield return entry;
@@ -90,6 +110,7 @@ internal sealed class CatalogEntry( int id )
 					for ( int n = r.Byte(); n > 0; n-- )
 					{
 						int mesh = r.Short(), shape = r.Byte();
+						(Shapes ??= new())[shape] = mesh;
 						if ( selected < 0 || shape == 10 ) selected = mesh;
 					}
 					if ( selected >= 0 ) Models = [selected];
@@ -98,7 +119,10 @@ internal sealed class CatalogEntry( int id )
 				case 2: Name = r.Text(); break;
 				case >= 30 and <= 34: r.Text(); break;
 				case 40: Recolor( r ); break;
-				case 41: r.Skip( r.Byte() * 4 ); break;
+				case 41:
+					Textures = new();
+					for ( int i = r.Byte(); i > 0; i-- ) Textures[r.Short()] = r.Short();
+					break;
 				case 42: r.Skip( r.Byte() ); break;
 				case 62: Mirror = true; break;
 				case 65: Scale.y = r.Short() / 128f; break;
@@ -112,12 +136,22 @@ internal sealed class CatalogEntry( int id )
 					int fallback = op == 92 ? r.Short() : 65535;
 					Variants = [.. r.Shorts( r.Byte() + 1 ), fallback];
 					break;
-				case 79: r.Skip( 5 ); r.Skip( r.Byte() * 2 ); break;
-				case 17: case 18: case 21: case 22: case 23: case 27: case 64: case 73: case 74:
-				case 82: case >= 88 and <= 91: case >= 94 and <= 97: break;
-				case 14: case 15: case 19: case 28: case 29: case 39: case 69: case 75: case 81: case 101: r.Skip( 1 ); break;
+				case 14: Width = r.Byte(); break;
+				case 15: Length = r.Byte(); break;
+				case 17: case 74: BlockWalk = 0; break;
+				case 27: BlockWalk = 1; break;
+				case 88: Shadow = false; break;
+				case 78: Sound = r.Short(); Range = r.Byte(); break;
+				case 79:
+					DelayMin = r.Short(); DelayMax = r.Short(); Range = r.Byte();
+					RandomSounds = r.Shorts( r.Byte() );
+					break;
+				case 21: Contour = true; break;
+				case 18: case 22: case 23: case 64: case 73:
+				case 82: case >= 89 and <= 91: case >= 94 and <= 97: break;
+				case 19: case 28: case 29: case 39: case 69: case 75: case 81: case 101: r.Skip( 1 ); break;
 				case 24: case 60: case 68: case 93: case 102: r.Skip( 2 ); break;
-				case 78: case 99: case 100: r.Skip( 3 ); break;
+				case 99: case 100: r.Skip( 3 ); break;
 				case 249: Params( r ); break;
 				default: throw new InvalidDataException( $"Scenery {id}: opcode {op}" );
 			}
@@ -139,7 +173,10 @@ internal sealed class CatalogEntry( int id )
 				case 24: extra = r.Short(); break;
 				case 78: third = r.Short(); break;
 				case 40: Recolor( r ); break;
-				case 41: r.Skip( r.Byte() * 4 ); break;
+				case 41:
+					Textures = new();
+					for ( int i = r.Byte(); i > 0; i-- ) Textures[r.Short()] = r.Short();
+					break;
 				case 42: r.Skip( r.Byte() ); break;
 				case 11: case 16: case 65: break;
 				case 96: case >= 113 and <= 115: r.Skip( 1 ); break;
@@ -151,6 +188,6 @@ internal sealed class CatalogEntry( int id )
 				default: throw new InvalidDataException( $"Item {id}: opcode {op}" );
 			}
 		}
-		Models = held < 0 ? [inventory] : new[] { held, extra, third }.Where( x => x >= 0 ).ToArray();
+		Models = !Weapon || held < 0 ? [inventory] : new[] { held, extra, third }.Where( x => x >= 0 ).ToArray();
 	}
 }

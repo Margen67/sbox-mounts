@@ -6,6 +6,12 @@ namespace RuneScape;
 public sealed class RuneScapeMount : BaseGameMount
 {
 	BaseFileSystem steam;
+	internal HdMaterial Materials;
+	internal Floors Floors;
+	internal readonly Dictionary<int,CatalogEntry> Objects = new();
+	internal readonly Dictionary<(int,int),List<Placement>> Spawns = new();
+	internal Dictionary<int,NpcDefinition> Npcs;
+	internal Dictionary<int,int[]> RegionKeys;
 	internal Cache530 Reader() => new( steam );
 
 	public override string Ident => "2009scape";
@@ -26,18 +32,37 @@ public sealed class RuneScapeMount : BaseGameMount
 		if ( !IsInstalled ) return Task.CompletedTask;
 		var reader = Reader();
 		var models = reader.Table( 7 );
-		var definitions = NpcDefinition.Load( reader );
+		Objects.Clear();
+		Spawns.Clear();
+		Floors = new Floors( reader );
+		Materials = new HdMaterial( reader,Floors );
+		RegionKeys = RegionData.Keys( reader );
+		var definitions = Npcs = NpcDefinition.Load( reader,Spawns );
+		context.Add( ResourceType.Scene,"maps/50_50.scene",new WorldMap() );
+		var sounds = new HashSet<int>();
+		int items = 0;
 		int props = 0, actors = 0, scenery = 0, weapons = 0, objectNpcs = 0;
 		foreach ( var entry in CatalogEntry.Read( reader ) )
 		{
 			bool visible = entry.Models.Any( m => models.ContainsKey( m ) && !Empty.Contains( m ) );
 			if ( visible ) context.Add( ResourceType.Model, entry.Model, new CacheModel( entry.Id, entry: entry ) );
+			if ( entry.Item && !entry.Weapon )
+			{
+				if ( visible ) items++;
+				continue;
+			}
+			if ( !entry.Item )
+			{
+				Objects.Add( entry.Id,entry );
+				foreach ( int sound in entry.RandomSounds.Append(entry.Sound) )
+					if ( sound >= 0 && reader.Table(4).ContainsKey(sound) && sounds.Add(sound) )
+						context.Add( ResourceType.Sound,$"sounds/{sound}.vsnd",new CacheSound(sound) );
+			}
 			var entity = new CatalogPrefab( entry, visible );
 			entity.Tags.Add( entry.Weapon ? "weapon" : "item" );
 			context.Add( ResourceType.PrefabFile, $"entities/{entry.Path}.prefab", entity );
 			if ( entry.Weapon ) weapons++; else scenery++;
 		}
-		var sounds = new HashSet<int>();
 		foreach ( int id in models.Keys )
 		{
 			if ( Empty.Contains( id ) ) continue;
@@ -64,9 +89,14 @@ public sealed class RuneScapeMount : BaseGameMount
 			var prefab = new NpcPrefab( definition );
 			prefab.Tags.Add( "npc" );
 			context.Add( ResourceType.PrefabFile, $"entities/npcs/{definition.Prefab}.prefab", prefab );
+			if ( definition.Id < 1000 )
+			{
+				var alias = new NpcPrefab( definition ) { Flags = ResourceFlags.DeveloperOnly };
+				context.Add( ResourceType.PrefabFile,$"entities/npcs/{definition.Id}.prefab",alias );
+			}
 			actors++;
 		}
-		Log.Info( $"Loaded {definitions.Count} definitions: {actors} NPCs, {objectNpcs} object NPCs, {scenery} objects, {weapons} weapons and {props} props" );
+		Log.Info( $"Loaded {definitions.Count} definitions: {actors} NPCs, {objectNpcs} object NPCs, {scenery} objects, {items} item models, {weapons} weapons and {props} props" );
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
@@ -75,9 +105,11 @@ public sealed class RuneScapeMount : BaseGameMount
 	// every mesh during startup just to identify the empty entries.
 	static readonly HashSet<int> Empty =
 	[
-		1077, 1105, 2214, 2215, 4420, 4873, 6511, 6932, 7630, 14775, 15553, 15554, 15555, 15556,
-		16510, 17617, 18595, 23856, 25362, 25363, 26844, 26876, 27749, 27841, 27917, 28002,
-		41153, 41154, 41206, 42733, 42736, 45131
+		1077, 1105, 2214, 2215, 4420, 4873, 6511, 6932, 7630, 9294, 11549, 11583, 14158, 14182,
+		14774, 14775, 15553, 15554, 15555, 15556,
+		16510, 17617, 18277, 18328, 18481, 18483, 18595,
+		20063, 22160, 23856, 25362, 25363, 26699, 26844, 26876, 27749, 27841, 27917, 28002,
+		28925, 29363, 33809, 41153, 41154, 41206, 42733, 42736, 45131
 	];
 }
 

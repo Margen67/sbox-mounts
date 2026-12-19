@@ -13,12 +13,12 @@ $targets = @{
 if (!(Test-Path -LiteralPath "$root\sbox.exe" -PathType Leaf)) {
     throw "Supply the sbox installation directory containing sbox.exe"
 }
-foreach ($suffix in 'dat2','idx0','idx1','idx2','idx4','idx7','idx16','idx18','idx19','idx20','idx255') {
+foreach ($suffix in 'dat2','idx0','idx1','idx2','idx4','idx5','idx7','idx8','idx9','idx16','idx18','idx19','idx20','idx26','idx255') {
     if (!(Test-Path -LiteralPath (Join-Path $targets.cache "main_file_cache.$suffix") -PathType Leaf)) {
         throw "Missing main_file_cache.$suffix"
     }
 }
-foreach ($file in 'npc_configs.json','npc_spawns.json','item_configs.json') {
+foreach ($file in 'npc_configs.json','npc_spawns.json','item_configs.json','xteas.json') {
     if (!(Test-Path -LiteralPath (Join-Path $targets.configs $file) -PathType Leaf)) {
         throw "Missing $file in the server configs directory"
     }
