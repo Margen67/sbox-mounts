@@ -15,25 +15,30 @@ The script creates these junctions under the installed RuneScape mount.
 
 | Junction | Default target |
 | --- | --- |
-| Assets/rs530/cache | %USERPROFILE%/2009scape/cache/runescape |
-| Assets/rs530/configs | Server/data/configs in the adjacent 2009scape checkout |
+| Assets/2009scape/cache | %USERPROFILE%/2009scape/cache/runescape |
+| Assets/2009scape/configs | Server/data/configs in the adjacent 2009scape checkout |
 
 The mount uses `InitializeContext.GetFileSystem(590830)`. Windows tools can still write through the junctions. Update the DLL in place. Before cleaning the installation, unlink the junctions themselves without deleting their contents.
 
 3. Restart s&box and enable 2009Scape. Use the mounted model browser for props and the NPC menu for actors. Example Sandbox console commands follow.
 
 ```
-spawn mount:mount://rs530/models/parts/000/25.vmdl
-spawn mountprefab:mount://rs530/entities/npcs/494.prefab
-spawn mountprefab:mount://rs530/entities/npcs/lumbridge_goblin.prefab
+spawn mount:mount://2009scape/models/parts/000/25.vmdl
+spawn mountprefab:mount://2009scape/entities/npcs/494.prefab
+spawn mountprefab:mount://2009scape/entities/npcs/1769.prefab
+spawn mountprefab:mount://2009scape/entities/object_npcs/2559.prefab
+spawn mountprefab:mount://2009scape/entities/objects/0.prefab
+spawn mountprefab:mount://2009scape/entities/weapons/1205.prefab
 ```
 
 ## Resource layout
 
-* Index 7 models are grouped by hundreds. Model 24455 lives under `models/parts/244/24455.vmdl`. Props use a bounding box for collision. The 32 empty or fully transparent revision 530 records are excluded.
-* Index 18 NPCs are joined to npc_configs.json by ID once per mount. Meshes and animations are built lazily. Only definitions with a visible body are listed. Conditional forms with no body of their own are represented by their individual variants.
-* NPCs with no Attack option join the ally faction. Press Use to toggle the engine's FollowSchedule. On maps without navigation data an ally can walk directly toward a visible leader.
-* Attackable NPCs use simplified melee. HP, strength, strength bonus, attack interval and combat sequences come from the server rows where present. Missing fields use defaults. One server tick is 0.6 seconds. The melee maximum uses the strength formula in MeleeSwingHandler.kt. There are no accuracy rolls, special attacks, loot or quest logic.
-* The standard lit material uses face colors and smooths neighboring normals across shared vertices up to a 60 degree crease. Flat faces stay flat. Backface culling is enabled. Procedural texture layers are not decoded.
-* AnimationBuilder interpolates original key poses at a uniform rate per sequence. Total duration is preserved, but unequal key intervals become evenly spaced. A final 300-tick despawn pose is excluded from death clips.
-* NPC 1769 keeps its original spawn path, three cache-synthesized sounds and 13-body ragdoll. Other NPCs use a single physics body and no custom combat audio. Their appearance and motion depend on the available skin groups and animations.
+Set `2009scape_scale 1.1` in the console to restore the default scale. The saved setting accepts 0.1 to 5. Restart s&box to refresh previously loaded models.
+
+* NPC prefabs follow the other mounts' entities/npcs convention. Numeric filenames and ID-first titles keep the same sort key before and after loading. Lumbridge Goblin is 1769.
+* The mount reads server configuration once and builds models on demand. It combines spawn movement data, animation availability, interactions and combat data to distinguish mobile NPCs, stationary actors and object NPCs. This classification is approximate. Only mobile allies can follow.
+* Passive combatants retaliate against attacking players. Combat uses simplified melee with size-dependent reach. Damage, timing and sounds use server data where available. There are no accuracy rolls, special attacks, loot or quests.
+* The engine interpolates animation poses at uniform intervals. Long terminal holds are trimmed from death clips. Compatible goblin rigs use a 13-body ragdoll. Other rigs use a single physics body. Missing sounds are skipped.
+* Entities include static object NPCs and index 16 scenery. Unnamed objects use their IDs. Records with no visible geometry have no collider. The mount displays a single shape or variant per object.
+* Weapons use the server weapon slot and index 19 model references. All share a test swing with 80 units of reach and 10 Sandbox damage, including ranged weapons.
+* Index 7 props are grouped by hundreds. Empty meshes are excluded from the prop browser. Models use lit materials, smoothed normals and backface culling. Procedural texture layers are unsupported.

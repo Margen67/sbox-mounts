@@ -6,13 +6,17 @@ internal sealed class NpcDefinition( int id )
 {
 	public int Id => id;
 	public string Name = $"NPC {id}";
-	public string Model => Id == 1769 ? "models/goblin.vmdl" : $"models/npcs/{Id / 100:D2}/{Id}.vmdl";
-	public string Prefab => Id == 1769 ? "lumbridge_goblin" : Id.ToString();
+	public string Model => $"models/npcs/{Id / 100:D2}/{Id}.vmdl";
+	public string Prefab => Id.ToString();
 	public int[] Models = [];
 	public int[] Children = [];
 	public Dictionary<int,int> Colors = new();
 	public Dictionary<int,Vector3> Offsets = new();
-	public bool Attack;
+	public bool Attack, Aggressive, Mobile, ObjectNpc;
+	public bool GoblinRig => Bas == 86;
+	bool talk, stats, resourceAction;
+	int movementFlags;
+	public string Title => string.IsNullOrEmpty( Name ) || Name == "null" ? Id.ToString() : $"{Id} {Name}";
 	public int Bas = -1, Width = 128, Height = 128;
 	public int Hp = 1, Strength = 1, AttackTicks = 4, Melee = -1, Hurt = -1, Death = -1;
 	public int StrengthBonus;
@@ -40,17 +44,49 @@ internal sealed class NpcDefinition( int id )
 		{
 			int Number( string key, int fallback = -1 ) =>
 				row.TryGetProperty( key, out var value ) && int.TryParse( value.ToString(), out int n ) ? n : fallback;
+			int Animation( string key ) => Number( key ) is > 0 and var clip ? clip : -1;
 			if ( !all.TryGetValue( Number( "id" ), out var npc ) ) continue;
+			npc.Aggressive = row.TryGetProperty( "aggressive", out var aggressive ) && bool.TryParse( aggressive.ToString(), out var attacks ) && attacks;
+			npc.stats = Number( "lifepoints" ) > 0;
 			npc.Hp = Math.Max( 1, Number( "lifepoints", 1 ) );
 			npc.Strength = Number( "strength_level", 1 );
 			npc.AttackTicks = Math.Max( 1, Number( "attack_speed", 4 ) );
 			if ( row.TryGetProperty( "bonuses", out var bonuses ) )
 				int.TryParse( bonuses.ToString().Split( ',' ).ElementAtOrDefault( 11 ), out npc.StrengthBonus );
-			npc.Melee = Number( "melee_animation" );
-			npc.Hurt = Number( "defence_animation" );
-			npc.Death = Number( "death_animation" );
+			npc.Melee = Animation( "melee_animation" );
+			npc.Hurt = Animation( "defence_animation" );
+			npc.Death = Animation( "death_animation" );
 			if ( row.TryGetProperty( "combat_audio", out var audio ) )
 				npc.Audio = audio.ToString().Split( ',' ).Select( x => int.TryParse( x, out int n ) ? n : -1 ).ToArray();
+		}
+		// The fourth field in every server spawn specifies whether that
+		// placement walks. A definition can have both stationary and roaming spawns.
+		using var spawns = cache.Configs( "npc_spawns" );
+		using var locations = JsonDocument.Parse( spawns );
+		var walks = new Dictionary<int,bool>();
+		foreach ( var row in locations.RootElement.EnumerateArray() )
+		{
+			int number = int.Parse( row.GetProperty( "npc_id" ).ToString() );
+			bool moves = row.GetProperty( "loc_data" ).ToString().Split( '}' )
+				.Any( loc => loc.Split( ',' ).ElementAtOrDefault( 3 )?.Trim() == "1" );
+			walks[number] = moves || walks.GetValueOrDefault( number );
+		}
+		foreach ( var npc in all.Values )
+		{
+			bool hasWalk = false;
+			if ( npc.Bas >= 0 && cache.Table( 2 )[32].Contains( npc.Bas ) )
+			{
+				var bas = cache.File( 2, 32, npc.Bas );
+				if ( bas.Remaining >= 6 )
+				{
+					bas.Skip( bas.Remaining - 5 );
+					int idle = bas.Short(), walk = bas.Short();
+					hasWalk = walk != 65535 && walk != idle;
+				}
+			}
+			npc.Mobile = hasWalk && walks.GetValueOrDefault( npc.Id, (npc.movementFlags & 2) != 0 );
+			npc.ObjectNpc = !npc.Attack && !npc.talk && !npc.stats &&
+				(npc.resourceAction || (!npc.Mobile && npc.Bas < 0));
 		}
 		return all;
 	}
@@ -63,7 +99,13 @@ internal sealed class NpcDefinition( int id )
 			{
 				case 1: Models = r.Shorts( r.Byte() ).Where( m => m != 65535 ).ToArray(); break;
 				case 2: Name = r.Text(); break;
-				case >= 30 and <= 34: Attack |= r.Text().Equals( "Attack", StringComparison.OrdinalIgnoreCase ); break;
+				case >= 30 and <= 34:
+					string option = r.Text().ToLowerInvariant();
+					Attack |= option == "attack";
+					talk |= option is "talk-to" or "talk" or "trade" or "bank";
+					resourceAction |= option is "net" or "lure" or "bait" or "cage" or "harpoon" or "fish" or "rod" or "big net" or "small net" or "mine" or "chop down";
+					break;
+				case 119: movementFlags = r.Byte(); break;
 				case 40:
 					for ( int i = r.Byte(); i > 0; i-- ) Colors[r.Short()] = r.Short();
 					break;
@@ -89,7 +131,7 @@ internal sealed class NpcDefinition( int id )
 					}
 					break;
 				case 93: case 99: case 107: case 109: case 111: break;
-				case 12: case 100: case 101: case 119: case 125: case 128: r.Skip( 1 ); break;
+				case 12: case 100: case 101: case 125: case 128: r.Skip( 1 ); break;
 				case >= 13 and <= 16: case 95: case 102: case 103: case 114: case 115:
 				case 122: case 123: case 126: case 137: case 138: r.Skip( 2 ); break;
 				case 135: case 136: r.Skip( 3 ); break;

@@ -8,7 +8,7 @@ public sealed class RuneScapeMount : BaseGameMount
 	BaseFileSystem steam;
 	internal Cache530 Reader() => new( steam );
 
-	public override string Ident => "rs530";
+	public override string Ident => "2009scape";
 	public override string Title => "2009Scape";
 
 	protected override void Initialize( InitializeContext context )
@@ -16,7 +16,7 @@ public sealed class RuneScapeMount : BaseGameMount
 		// s&box exposes its Steam installation through a read-only filesystem.
 		steam = context.GetFileSystem( 590830 );
 		IsInstalled = Cache530.Available( steam );
-		if ( !IsInstalled ) Log.Warning( "Check cache and configs junctions under mounts/RuneScape/Assets/rs530" );
+		if ( !IsInstalled ) Log.Warning( "Check cache and configs junctions under mounts/RuneScape/Assets/2009scape" );
 	}
 
 	protected override void Shutdown() => steam = null;
@@ -27,7 +27,17 @@ public sealed class RuneScapeMount : BaseGameMount
 		var reader = Reader();
 		var models = reader.Table( 7 );
 		var definitions = NpcDefinition.Load( reader );
-		int props = 0, actors = 0;
+		int props = 0, actors = 0, scenery = 0, weapons = 0, objectNpcs = 0;
+		foreach ( var entry in CatalogEntry.Read( reader ) )
+		{
+			bool visible = entry.Models.Any( m => models.ContainsKey( m ) && !Empty.Contains( m ) );
+			if ( visible ) context.Add( ResourceType.Model, entry.Model, new CacheModel( entry.Id, entry: entry ) );
+			var entity = new CatalogPrefab( entry, visible );
+			entity.Tags.Add( entry.Weapon ? "weapon" : "item" );
+			context.Add( ResourceType.PrefabFile, $"entities/{entry.Path}.prefab", entity );
+			if ( entry.Weapon ) weapons++; else scenery++;
+		}
+		var sounds = new HashSet<int>();
 		foreach ( int id in models.Keys )
 		{
 			if ( Empty.Contains( id ) ) continue;
@@ -38,18 +48,25 @@ public sealed class RuneScapeMount : BaseGameMount
 		{
 			if ( !definition.Models.Any( m => !Empty.Contains( m ) ) ) continue;
 			context.Add( ResourceType.Model, definition.Model, new CacheModel( definition.Id, definition ) );
+			if ( definition.ObjectNpc )
+			{
+				var item = new ObjectNpcPrefab( definition );
+				item.Tags.Add( "item" );
+				context.Add( ResourceType.PrefabFile, $"entities/object_npcs/{definition.Id}.prefab", item );
+				objectNpcs++;
+				continue;
+			}
+			foreach ( int sound in definition.Audio )
+			{
+				if ( sound > 0 && reader.Table( 4 ).ContainsKey( sound ) && sounds.Add( sound ) )
+					context.Add( ResourceType.Sound, $"sounds/{sound}.vsnd", new CacheSound( sound ) );
+			}
 			var prefab = new NpcPrefab( definition );
 			prefab.Tags.Add( "npc" );
 			context.Add( ResourceType.PrefabFile, $"entities/npcs/{definition.Prefab}.prefab", prefab );
 			actors++;
 		}
-		if ( definitions.TryGetValue( 1769, out var goblin ) && goblin.Audio.Length == 3 )
-		{
-			string[] names = ["attack","hurt","death"];
-			for ( int i = 0; i < names.Length; i++ )
-				context.Add( ResourceType.Sound, $"sounds/{names[i]}.vsnd", new GoblinSound( goblin.Audio[i] ) );
-		}
-		Log.Info( $"Loaded {definitions.Count} NPC definitions, registered {actors} NPCs and {props} model props" );
+		Log.Info( $"Loaded {definitions.Count} definitions: {actors} NPCs, {objectNpcs} object NPCs, {scenery} objects, {weapons} weapons and {props} props" );
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
@@ -68,8 +85,8 @@ internal sealed class NpcPrefab( NpcDefinition definition ) : ResourceLoader<Run
 {
 	protected override object Load()
 	{
-		string model = $"mount://rs530/{definition.Model}";
-		string title = definition.Id == 1769 ? "Lumbridge Goblin" : $"{definition.Name} ({definition.Id})";
+		string model = $"mount://2009scape/{definition.Model}";
+		string title = definition.Title;
 		var builder = new PrefabBuilder().WithName( Path )
 			.WithMetadata( "Title", title ).WithMetadata( "Group", Host.Title )
 			.WithMetadata( "PreviewModel", model ).WithMetadata( "PreviewSequence", "idle" );
@@ -92,12 +109,12 @@ internal sealed class NpcPrefab( NpcDefinition definition ) : ResourceLoader<Run
 			var collider = hull.AddComponent<BoxCollider>();
 			collider.Surface = GameResource.Load<Surface>( "surfaces/flesh.surface" );
 			var dimensions = renderer.Model.Bounds.Size;
-			float height = definition.Id == 1769 ? 48 * RuneNpc.Size : Math.Clamp( dimensions.z, 8, 512 );
-			float radius = definition.Id == 1769 ? 12 * RuneNpc.Size : Math.Clamp( Math.Min( dimensions.x, dimensions.y ) * 0.35f, 4, 128 );
+			float height = definition.GoblinRig ? 48 * RuneNpc.Size : Math.Clamp( dimensions.z, 8, 512 );
+			float radius = definition.GoblinRig ? 12 * RuneNpc.Size : Math.Clamp( Math.Min( dimensions.x, dimensions.y ) * 0.35f, 4, 128 );
 			collider.Center = Vector3.Up * (height / 2);
 			collider.Scale = new Vector3( radius * 2, radius * 2, height );
 			var mover = root.AddComponent<Rigidbody>();
-			mover.MassOverride = 26.5f;
+			mover.MassOverride = Math.Clamp( radius * height * 0.14f, 80, 800 );
 			mover.EnableImpactDamage = false;
 			mover.Locking = new PhysicsLock { Pitch = true, Roll = true };
 			var agent = root.AddComponent<NavMeshAgent>();
@@ -109,10 +126,15 @@ internal sealed class NpcPrefab( NpcDefinition definition ) : ResourceLoader<Run
 			var npc = root.AddComponent<RuneNpc>();
 			npc.DisplayName = title;
 			npc.Health = npc.MaxHealth = definition.Hp;
-			npc.Faction = definition.Attack ? Factions.Enemy : Factions.Ally;
+			npc.Faction = !definition.Attack ? Factions.Ally : definition.Aggressive ? Factions.Enemy : Factions.Citizen;
 			npc.AttackInterval = definition.AttackTicks * 0.6f;
 			npc.MaxHit = definition.MaxHit;
-			npc.HasSounds = definition.Id == 1769 && definition.Audio.Length == 3;
+			npc.Audio = definition.Audio;
+			npc.Attackable = definition.Attack;
+			npc.Aggressive = definition.Attack && definition.Aggressive;
+			npc.Mobile = definition.Mobile;
+			npc.Reach = 30 + radius;
+			if ( !definition.Mobile ) mover.MotionEnabled = false;
 			npc.EyeHeight = height * 0.83f;
 			npc.Renderer = renderer;
 			npc.Mover = mover;
