@@ -8,16 +8,7 @@ namespace RuneScape;
 
 internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry entry = null ) : ResourceLoader<RuneScapeMount>
 {
-	struct Vertex
-	{
-		[VertexLayout.Position] public Vector3 Position;
-		[VertexLayout.Normal] public Vector3 Normal;
-		[VertexLayout.TexCoord] public Vector2 UV;
-		[VertexLayout.BlendIndices] public Color32 Bones;
-		[VertexLayout.BlendWeight] public Color32 Weights;
-	}
-
-	static byte Channel( int hsl, double offset )
+	internal static byte Channel( int hsl, double offset )
 	{
 		double h = ((hsl >> 10) + 0.5) / 64 + offset;
 		h -= Math.Floor( h );
@@ -37,7 +28,7 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 		var bounds = BBox.FromPoints( rig.Positions );
 		if ( npc == null || npc.ObjectNpc )
 		{
-			model.AddMesh( MakeMesh( rig, bounds ) );
+			MakeMesh( rig, Host.Floors ).Build( model, Host.Materials, bounds );
 			var half = bounds.Size * 0.5f;
 			model.AddCollisionBox( new Vector3( Math.Max( half.x, 0.5f ), Math.Max( half.y, 0.5f ), Math.Max( half.z, 0.5f ) ),
 				bounds.Center, Rotation.Identity );
@@ -128,22 +119,17 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 			}
 			model.AddAnimation( "idle", 1 ).WithLooping( true ).AddFrame( rest );
 		}
-		model.AddMesh( MakeMesh( rig, animationBounds ) );
+		MakeMesh( rig, Host.Floors ).Build( model, Host.Materials, animationBounds );
 		return model.Create();
 	}
 
-	Mesh MakeMesh( CacheRig rig, BBox bounds )
+	internal static HdBatch MakeMesh( CacheRig rig, Floors floors )
 	{
 		int faces = rig.Faces.Count;
 		var positions = rig.Positions;
 		var skin = rig.Skin;
 
-		// Sample the center of each face's palette entry.
-		int width = 64;
-		while ( width * width < faces ) width *= 2;
-		var pixels = new byte[width * width * 4];
-		var vertices = new Vertex[faces * 3];
-		var indices = new int[vertices.Length];
+		var batch = new HdBatch();
 		// Keep cache flat faces and sharp creases. Smooth only connected
 		// triangles sharing a source vertex, including across palette seams.
 		var normals = new Vector3[faces];
@@ -160,10 +146,22 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 		for ( int i = 0; i < faces; i++ )
 		{
 			var (a, b, c, color) = rig.Faces[i];
-			pixels[i * 4] = Channel( color, 1.0 / 3 );
-			pixels[i * 4 + 1] = Channel( color, 0 );
-			pixels[i * 4 + 2] = Channel( color, -1.0 / 3 );
-			pixels[i * 4 + 3] = 255;
+			int texture = rig.Textures[i];
+			if ( floors.Flipped.Contains(texture) ) continue;
+			int alpha = rig.Alpha[i];
+			var target = batch.Buffer( alpha > 0 ? HdMaterial.BlendBase+texture+1 : texture );
+			var tint = Tint( color );
+			if ( texture >= 0 )
+			{
+				var rgb = floors.Modulate( texture,new Vector3(tint.x,tint.y,tint.z) );
+				tint = new Vector4(rgb.x,rgb.y,rgb.z,1);
+			}
+			tint.w = (255-alpha)/255f;
+			var (u,v,w) = rig.Mapping[i];
+			var edge = positions[v] - positions[u];
+			var side = positions[w] - positions[u];
+			var cross = Vector3.Cross( edge,side );
+			float length = cross.LengthSquared;
 			for ( int j = 0; j < 3; j++ )
 			{
 				int k = j == 0 ? a : j == 1 ? b : c;
@@ -175,24 +173,19 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 						if ( Vector3.Dot( normal, normals[other] ) >= 0.5f ) sum += normals[other];
 					if ( !sum.IsNearlyZero() ) normal = sum.Normal;
 				}
-				indices[i * 3 + j] = i * 3 + j;
-				vertices[i * 3 + j] = new Vertex
-				{
-					Position = positions[k], Normal = normal,
-					UV = new Vector2( i % width + 0.5f, i / width + 0.5f ) / width,
-					Bones = new Color32( skin[k], 0, 0, 0 ), Weights = new Color32( 255, 0, 0, 0 )
-				};
+				var point = positions[k];
+				var local = point-positions[u];
+				Vector2 uv = default;
+				if ( texture >= 0 && length > 0 )
+					uv = new Vector2( Vector3.Dot(Vector3.Cross(local,side),cross)/length,
+						1-Vector3.Dot(Vector3.Cross(edge,local),cross)/length );
+				target.Add( new HdVertex(point,normal,uv,tint,skin[k]) );
 			}
 		}
-		var material = Material.Create( $"{Path}_skin.vmat", "standard" );
-		material.SetFeature( "F_RENDER_BACKFACES", 0 );
-		material.Set( "g_tColor", Texture.Create( width, width ).WithData( pixels ).Finish() );
-		material.Set( "g_tNormal", Texture.Create( 1, 1 ).WithData( new byte[] { 128, 128, 255, 255 } ).Finish() );
-		material.Set( "g_tRoughness", Texture.White );
-		material.Set( "g_tAmbientOcclusion", Texture.White );
-		var mesh = new Mesh( material ) { Bounds = bounds };
-		mesh.CreateVertexBuffer( vertices.Length, vertices );
-		mesh.CreateIndexBuffer( indices.Length, indices );
-		return mesh;
+		return batch;
 	}
+
+	internal static Vector4 Tint( int color ) => new(
+		MathF.Pow(Channel(color,1.0/3)/255f,2.2f), MathF.Pow(Channel(color,0)/255f,2.2f),
+		MathF.Pow(Channel(color,-1.0/3)/255f,2.2f),1 );
 }

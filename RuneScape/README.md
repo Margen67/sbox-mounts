@@ -1,44 +1,54 @@
 # 2009Scape revision 530 mount
 
-The mount reads local assets on demand through s&box's read-only Steam filesystem. Keep cache and server data outside the source checkout.
+The mount reads the original cache through the read-only Steam filesystem. Keep both the cache and the server data outside the checkout.
 
 ## Install
 
 1. Build RuneScape.sbproj with ProjectBuild. Place package.local.runescape.dll in the installed sbox/mounts/RuneScape folder.
-2. Run the following in PowerShell from this source directory. Supply `-Cache` or `-Configs` for other source locations.
+2. From this directory, install the shaders and create the two junctions. Supply `-Cache` and `-Configs` to override the default sources.
 
 ```powershell
-.\Connect-Cache.ps1 -Sbox 'C:\Program Files (x86)\Steam\steamapps\common\sbox'
+$sbox = 'C:\Program Files (x86)\Steam\steamapps\common\sbox'
+$assets = Join-Path $sbox 'mounts\RuneScape\Assets'
+$shaders = New-Item -Force -Type Directory "$assets\shaders\2009scape"
+Copy-Item .\Assets\shaders\2009scape\*.shader $shaders.FullName
+& "$sbox\bin\managed\ShaderCompiler.exe" -slang -assets $assets
+.\Connect-Cache.ps1 -Sbox $sbox
 ```
-
-The script creates these junctions under the installed RuneScape mount.
 
 | Junction | Default target |
 | --- | --- |
 | Assets/2009scape/cache | %USERPROFILE%/2009scape/cache/runescape |
 | Assets/2009scape/configs | Server/data/configs in the adjacent 2009scape checkout |
 
-The mount uses `InitializeContext.GetFileSystem(590830)`. Windows tools can still write through the junctions. Update the DLL in place. Before cleaning the installation, unlink the junctions themselves without deleting their contents.
+The server files are npc_configs.json, npc_spawns.json, item_configs.json and xteas.json. Windows programs can write through junctions. Unlink them before cleaning the installation.
 
-3. Restart s&box and enable 2009Scape. Use the mounted model browser for props and the NPC menu for actors. Example Sandbox console commands follow.
+3. Restart s&box and enable 2009Scape. In Sandbox, open Lumbridge with this console command.
+
+```
+map mount://2009scape/maps/50_50.scene
+```
+
+The origin is tile 3232,3232. Each region is 64 tiles square. The active window covers the current region plus its eight neighbors, with a surrounding data margin for shared heights and colors. The host includes the players' windows. Mesh creation and collision cooking run on the main thread, so entering new regions can cause pauses.
+
+## Spawn commands
 
 ```
 spawn mount:mount://2009scape/models/parts/000/25.vmdl
-spawn mountprefab:mount://2009scape/entities/npcs/494.prefab
+spawn mountprefab:mount://2009scape/entities/npcs/0000.prefab
+spawn mountprefab:mount://2009scape/entities/npcs/0100.prefab
 spawn mountprefab:mount://2009scape/entities/npcs/1769.prefab
 spawn mountprefab:mount://2009scape/entities/object_npcs/2559.prefab
-spawn mountprefab:mount://2009scape/entities/objects/0.prefab
 spawn mountprefab:mount://2009scape/entities/weapons/1205.prefab
 ```
 
-## Resource layout
+Set `2009scape.scale 1.1` to restore the default. The saved range is 0.1 to 5. Restart after changing scale to refresh loaded models and terrain together. Four-digit NPC IDs preserve numeric order in Sandbox’s text sort. Old unpadded paths still resolve.
 
-Set `2009scape_scale 1.1` in the console to restore the default scale. The saved setting accepts 0.1 to 5. Restart s&box to refresh previously loaded models.
+## Source data and limits
 
-* NPC prefabs follow the other mounts' entities/npcs convention. Numeric filenames and ID-first titles keep the same sort key before and after loading. Lumbridge Goblin is 1769.
-* The mount reads server configuration once and builds models on demand. It combines spawn movement data, animation availability, interactions and combat data to distinguish mobile NPCs, stationary actors and object NPCs. This classification is approximate. Only mobile allies can follow.
-* Passive combatants retaliate against attacking players. Combat uses simplified melee with size-dependent reach. Damage, timing and sounds use server data where available. There are no accuracy rolls, special attacks, loot or quests.
-* The engine interpolates animation poses at uniform intervals. Long terminal holds are trimmed from death clips. Compatible goblin rigs use a 13-body ragdoll. Other rigs use a single physics body. Missing sounds are skipped.
-* Entities include static object NPCs and index 16 scenery. Unnamed objects use their IDs. Records with no visible geometry have no collider. The mount displays a single shape or variant per object.
-* Weapons use the server weapon slot and index 19 model references. All share a test swing with 80 units of reach and 10 Sandbox damage, including ranged weapons.
-* Index 7 props are grouped by hundreds. Empty meshes are excluded from the prop browser. Models use lit materials, smoothed normals and backface culling. Procedural texture layers are unsupported.
+* The [RT4 client](https://gitlab.com/2009scape/rt4-client/-/tree/61b952d/client/src/main/java/rt4) supplies SceneGraph tile outlines, PerlinNoise heights, FluType and FloType floors, texture operations, Environment and FogManager defaults, light cycles and ridged water noise. Cache indexes 5, 8, 9 and 26 supply regions, sprites, material graphs and texture metadata. Native HD mode preserves textures explicitly flagged for 64-pixel sampling.
+* The mount translates lighting to s&box ambient, directional and point lights. The directional light casts dynamic shadows. The sky uses RT4's atmospheric clear color. Water uses the underwater terrain, overlay color and opacity, and animated noise. These shaders approximate the client’s fixed-function rendering. Custom light presets, full underwater camera effects and exact overlay transitions are incomplete.
+* Index 16 scenery is batched by region. Models use the placement shape where available. Conditional object variants use the first visible form. Scripts, doors, seasonal overrides and quest state are outside this implementation.
+* The [server](https://gitlab.com/2009scape/2009scape/-/tree/0fdbf323d/Server) supplies NPC placements, facing and walk flags. NPC.java supplies the default home radius and random timing. Native NPCs use s&box physics and obstruction tests for roaming. Scripted routes, special movement types, exact pathfinding, respawn timers and full server combat are incomplete. Friendly NPCs take damage and use 3 HP when their source health is absent or zero.
+* Non-weapon items are models under models/items. The weapon tab uses equipment slot 3. Test swings require a melee interface, attack speed and attack animation in the server data. Eligible weapons use a shared 80-unit melee trace with 10 Sandbox damage. Other equipment can be held without firing. The hands use a static s&box pose.
+* Goblin-compatible skeletons use 13-body ragdolls. Other skeletons use a single body. Missing sounds are skipped. Object NPC classification is inferred from interactions, stats and movement.

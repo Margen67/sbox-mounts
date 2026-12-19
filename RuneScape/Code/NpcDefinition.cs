@@ -7,7 +7,7 @@ internal sealed class NpcDefinition( int id )
 	public int Id => id;
 	public string Name = $"NPC {id}";
 	public string Model => $"models/npcs/{Id / 100:D2}/{Id}.vmdl";
-	public string Prefab => Id.ToString();
+	public string Prefab => Id.ToString( "D4" );
 	public int[] Models = [];
 	public int[] Children = [];
 	public Dictionary<int,int> Colors = new();
@@ -16,14 +16,14 @@ internal sealed class NpcDefinition( int id )
 	public bool GoblinRig => Bas == 86;
 	bool talk, stats, resourceAction;
 	int movementFlags;
-	public string Title => string.IsNullOrEmpty( Name ) || Name == "null" ? Id.ToString() : $"{Id} {Name}";
+	public string Title => string.IsNullOrEmpty( Name ) || Name == "null" ? Prefab : $"{Prefab} {Name}";
 	public int Bas = -1, Width = 128, Height = 128;
 	public int Hp = 1, Strength = 1, AttackTicks = 4, Melee = -1, Hurt = -1, Death = -1;
 	public int StrengthBonus;
 	public int MaxHit => Math.Max( 1, (int)Math.Floor( 0.5 + (Strength + 9) * (StrengthBonus + 64) / 640.0 ) );
 	public int[] Audio = [];
 
-	public static Dictionary<int,NpcDefinition> Load( Cache530 cache )
+	public static Dictionary<int,NpcDefinition> Load( Cache530 cache, Dictionary<(int,int),List<Placement>> placements = null )
 	{
 		var all = new Dictionary<int,NpcDefinition>();
 		foreach ( var (group, files) in cache.Table( 18 ) )
@@ -67,12 +67,26 @@ internal sealed class NpcDefinition( int id )
 		foreach ( var row in locations.RootElement.EnumerateArray() )
 		{
 			int number = int.Parse( row.GetProperty( "npc_id" ).ToString() );
-			bool moves = row.GetProperty( "loc_data" ).ToString().Split( '}' )
-				.Any( loc => loc.Split( ',' ).ElementAtOrDefault( 3 )?.Trim() == "1" );
+			bool moves = false;
+			foreach ( var location in row.GetProperty( "loc_data" ).ToString().Split( '}' ) )
+			{
+				int start = location.IndexOf( '{' );
+				if ( start < 0 ) continue;
+				var fields = location[(start+1)..].Split( ',' );
+				if ( fields.Length < 5 ) continue;
+				bool mobile = fields[3].Trim() == "1";
+				moves |= mobile;
+				if ( placements == null ) continue;
+				int x = int.Parse( fields[0] ), y = int.Parse( fields[1] );
+				var key = (x>>6,y>>6);
+				if ( !placements.TryGetValue( key, out var list ) ) placements[key] = list = new();
+				list.Add( new( number,x,y,int.Parse( fields[2] ),mobile,int.Parse( fields[4] ) ) );
+			}
 			walks[number] = moves || walks.GetValueOrDefault( number );
 		}
 		foreach ( var npc in all.Values )
 		{
+			if ( !npc.Attack && !npc.stats ) npc.Hp = 3;
 			bool hasWalk = false;
 			if ( npc.Bas >= 0 && cache.Table( 2 )[32].Contains( npc.Bas ) )
 			{
@@ -146,3 +160,5 @@ internal sealed class NpcDefinition( int id )
 		}
 	}
 }
+
+internal readonly record struct Placement( int Id, int X, int Y, int Plane, bool Mobile, int Facing );

@@ -5,7 +5,7 @@ namespace RuneScape;
 
 public sealed class RuneNpc : BaseNpc, Component.IPressable
 {
-	[ConVar( "2009scape_scale", ConVarFlags.Saved, Min = 0.1f, Max = 5f, Help = "Scale for newly loaded 2009Scape meshes. Restart to refresh cached models." )]
+	[ConVar( "2009scape.scale", ConVarFlags.Saved, Min = 0.1f, Max = 5f, Help = "Scale for newly loaded 2009Scape meshes. Restart to refresh cached models." )]
 	public static float Size { get; set; } = 1.1f;
 	[Property] public Rigidbody Mover { get; set; }
 	[Property] public float AttackInterval { get; set; }
@@ -58,6 +58,8 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 	protected override void OnStart()
 	{
 		base.OnStart();
+		home = WorldPosition;
+		nextRoam = Game.Random.Next( 5,15 ) * 0.6f;
 		if ( !IsProxy ) Play( "idle" );
 	}
 
@@ -83,7 +85,7 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 
 	protected override void OnDamaging( Component.IDamageable.DamageEvent damage )
 	{
-		if ( !Attackable || dying )
+		if ( dying )
 		{
 			damage.Cancelled = true;
 			return;
@@ -119,6 +121,34 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 		Movement?.Stop();
 		Play( "death" );
 		return true;
+	}
+
+	Vector3 home, destination;
+	TimeUntil nextRoam;
+	bool walking;
+
+	Vector3 Wander()
+	{
+		if ( !Mobile || !busy || Leader.IsValid() ) return Vector3.Zero;
+		float tile = Size * 42.5f;
+		if ( nextRoam )
+		{
+			nextRoam = 0.6f;
+			if ( Game.Random.Next(2) == 0 ) return Vector3.Zero;
+			nextRoam = Game.Random.Next(5,15)*0.6f;
+			destination = home + new Vector3( Game.Random.Next(-5,6), Game.Random.Next(-5,6), 0 ) * tile;
+			walking = true;
+		}
+		if ( !walking ) return Vector3.Zero;
+		var delta = (destination - WorldPosition).WithZ(0);
+		if ( delta.Length < 3 || delta.Length > 14*tile ) { walking = false; return Vector3.Zero; }
+		var step = delta.Normal*Math.Min( tile/2,delta.Length );
+		var origin = WorldPosition + Vector3.Up*12;
+		var obstacle = Scene.Trace.Ray( origin,origin+step ).Radius( 4 ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags("trigger").Run();
+		var floor = Scene.Trace.Ray( origin+step,origin+step-Vector3.Up*32 ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags("trigger").Run();
+		if ( obstacle.Hit || !floor.Hit || floor.Normal.z < 0.6f ) { walking = false; return Vector3.Zero; }
+		WorldRotation = Rotation.LookAt( delta.Normal );
+		return delta.Normal * (tile/0.6f);
 	}
 
 	bool Visible( PlayerController player )
@@ -164,6 +194,11 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 					WorldRotation = Rotation.LookAt( delta.Normal );
 					Mover.Velocity = (delta.Normal * 85).WithZ( Mover.Velocity.z );
 				}
+			}
+			if ( !Leader.IsValid() )
+			{
+				var desired = Wander();
+				Mover.Velocity += (desired - Mover.Velocity.WithZ(0)).ClampLength(900*Time.Delta);
 			}
 			string motion = Mover.Velocity.WithZ( 0 ).Length > 5 ? "walk" : "idle";
 			if ( busy && current != motion ) Play( motion );
@@ -215,6 +250,11 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 					busy = 0.72f;
 					cooldown = AttackInterval;
 				}
+			}
+			else if ( Mobile )
+			{
+				velocity = Wander();
+				if ( !velocity.IsNearlyZero() ) next = "walk";
 			}
 			if ( current != next ) Play( next );
 		}

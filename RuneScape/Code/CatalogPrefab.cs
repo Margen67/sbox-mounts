@@ -9,9 +9,9 @@ internal sealed class ObjectNpcPrefab( NpcDefinition npc ) : ResourceLoader<Rune
 internal sealed class CatalogPrefab( CatalogEntry entry, bool visible ) : ResourceLoader<RuneScapeMount>
 {
 	protected override object Load() => Create( Path, entry.Title, entry.Weapon ? "Weapons" : "Objects",
-		visible ? $"mount://2009scape/{entry.Model}" : null, entry.Weapon );
+		visible ? $"mount://2009scape/{entry.Model}" : null, entry.Weapon, entry.Melee, entry.AttackTicks );
 
-	internal static PrefabFile Create( string path, string title, string group, string model, bool weapon )
+	internal static PrefabFile Create( string path, string title, string group, string model, bool weapon, bool melee = false, int ticks = 0 )
 	{
 		var builder = new PrefabBuilder().WithName( path )
 			.WithMetadata( "Title", title ).WithMetadata( "Group", group );
@@ -35,7 +35,8 @@ internal sealed class CatalogPrefab( CatalogEntry entry, bool visible ) : Resour
 					item.DisplayName = title;
 					item.UsesAmmo = item.UsesClips = false;
 					item.DeployTime = 0.25f;
-					item.PrimaryDelay = 0.6f;
+					item.Melee = melee;
+					item.PrimaryDelay = ticks > 0 ? ticks * 0.6f : 0.6f;
 					item.AttackDamageTags = ["melee"];
 				}
 				else
@@ -55,8 +56,9 @@ internal sealed class CatalogPrefab( CatalogEntry entry, bool visible ) : Resour
 public sealed class TestWeapon : BaseCombatWeapon
 {
 	[Property] public ModelRenderer Pickup { get; set; }
+	[Property] public bool Melee { get; set; }
 	float swung = 1;
-	GameObject viewMesh;
+	GameObject viewMesh, grip;
 
 	protected override void CreateWorldModel()
 	{
@@ -90,6 +92,16 @@ public sealed class TestWeapon : BaseCombatWeapon
 			go.Tags.Add( "firstperson", "viewmodel" );
 			renderer.RenderOptions.Game = false;
 			renderer.RenderOptions.Overlay = true;
+			var arms = new GameObject( go,true,"First person hands" ).AddComponent<SkinnedModelRenderer>();
+			arms.Model = Model.Load( "weapons/shared/first_person/v_first_person_arms_human.vmdl" );
+			arms.RenderOptions.Game = false;
+			arms.RenderOptions.Overlay = true;
+			arms.UseAnimGraph = false;
+			arms.Sequence.Name = "Punching_Pose";
+			arms.PlaybackRate = 0;
+			arms.CreateBoneObjects = true;
+			arms.LocalPosition = new Vector3(8,0,-3);
+			grip = arms.GetBoneObject("hold_R");
 		}
 		mesh.LocalPosition = -Pickup.Model.Bounds.Center;
 		go.Enabled = true;
@@ -98,6 +110,7 @@ public sealed class TestWeapon : BaseCombatWeapon
 
 	public override void PrimaryAttack()
 	{
+		if ( !Melee ) return;
 		Swing();
 		var hit = BulletTrace( AimRay, 80, 4 ).UseHitboxes().Run();
 		if ( hit.Hit ) ShootBullet( hit, 10, 0 );
@@ -122,7 +135,8 @@ public sealed class TestWeapon : BaseCombatWeapon
 		}
 		if ( viewMesh.IsValid() )
 		{
-			var position = new Vector3( 27 + 6 * swing, -11 + 7 * swing, -7 ) + offset;
+			var hand = grip.IsValid() ? viewMesh.Parent.WorldTransform.PointToLocal(grip.WorldPosition) : new Vector3(19,-3,-7);
+			var position = hand + offset;
 			viewMesh.LocalTransform = new Transform( position, pose );
 		}
 	}
