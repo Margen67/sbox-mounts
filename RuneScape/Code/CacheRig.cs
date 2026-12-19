@@ -2,7 +2,7 @@ namespace RuneScape;
 
 // Decode the revision 530 skin groups into a rigid skeleton. All transforms
 // are applied in cache coordinates before converting to s&box world axes.
-internal sealed class CacheRig( Cache530 cache, NpcDefinition npc )
+internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry entry = null )
 {
 	public readonly List<Vector3> Positions = new();
 	public readonly List<bool> Flat = new();
@@ -23,8 +23,8 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc )
 
 	Vector3 World( double[] p )
 	{
-		const double scale = 0.34 * 125 / 128;
-		return new Vector3( (float)(-p[2] * scale), (float)(p[0] * scale), (float)(-p[1] * scale) ) * (npc == null ? Vector3.One : RuneNpc.Size / 128 * new Vector3( npc.Width, npc.Width, npc.Height ));
+		double scale = 0.34 * 125 / 128 * RuneNpc.Size;
+		return new Vector3( (float)(-p[2] * scale), (float)(p[0] * scale), (float)(-p[1] * scale) ) * (npc == null ? Vector3.One : 1f / 128 * new Vector3( npc.Width, npc.Width, npc.Height ));
 	}
 
 	static double[] Mean( List<double[]> points )
@@ -42,13 +42,34 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc )
 	{
 		if ( npc == null )
 		{
-			Mesh( model, Vector3.Zero );
+			if ( entry == null ) Mesh( model, Vector3.Zero );
+			else
+			{
+				foreach ( int part in entry.Models ) Mesh( part, Vector3.Zero );
+				var scale = entry.Scale;
+				if ( entry.Mirror ) scale.x = -scale.x;
+				for ( int i = 0; i < Positions.Count; i++ )
+					Positions[i] = Positions[i] * scale + entry.Offset * (0.34f * 125 / 128 * RuneNpc.Size);
+				if ( entry.Mirror )
+				{
+					for ( int i = 0; i < Faces.Count; i++ )
+					{
+						var (a,b,c,color) = Faces[i];
+						Faces[i] = (a,c,b,color);
+					}
+				}
+			}
 			return;
 		}
 		for ( int i = 0; i < npc.Models.Length; i++ )
 			Mesh( npc.Models[i], npc.Offsets.GetValueOrDefault( i ) );
 
 		if ( Faces.Count == 0 ) return;
+		if ( npc.ObjectNpc )
+		{
+			for ( int i = 0; i < Skin.Count; i++ ) Skin[i] = 0;
+			return;
+		}
 		int idle = -1, walk = -1;
 		if ( npc.Bas >= 0 && cache.Table( 2 )[32].Contains( npc.Bas ) )
 		{
@@ -58,11 +79,11 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc )
 			if ( set.Remaining >= 6 ) set.Skip( set.Remaining - 6 );
 			if ( set.Remaining == 6 && set.Byte() == 1 ) { idle = set.Short(); walk = set.Short(); }
 		}
-		Clips = [("idle",idle), ("walk",walk), ("attack",npc.Melee), ("hurt",npc.Hurt), ("death",npc.Death)];
+		Clips = [("idle",idle), ("walk",npc.Mobile ? walk : -1), ("attack",npc.Melee), ("hurt",npc.Hurt), ("death",npc.Death)];
 
 		// Only the Lumbridge rig has authored joint anchors. Other NPCs use
 		// a single physics body with their cache skin groups as child bones.
-		if ( npc.Id != 1769 )
+		if ( !npc.GoblinRig || Parts.Any( p => !groups.ContainsKey( p.Label ) || !groups.ContainsKey( p.Pivot ) ) )
 		{
 			Parts.Clear();
 			int root = groups.OrderByDescending( pair => pair.Value.Count ).First().Key;
@@ -133,7 +154,7 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc )
 			if ( (uint)a >= vertices || (uint)b >= vertices || (uint)c >= vertices )
 				throw new InvalidDataException( $"Model {id}: invalid face {i}" );
 			if ( opacity[i] == 255 ) continue;
-			int color = npc?.Colors.GetValueOrDefault( colors[i], colors[i] ) ?? colors[i];
+			int color = (npc?.Colors ?? entry?.Colors)?.GetValueOrDefault( colors[i], colors[i] ) ?? colors[i];
 			Faces.Add( (a + offset, b + offset, c + offset, color) );
 			Flat.Add( (modes[i] & 1) != 0 );
 		}
@@ -151,9 +172,13 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc )
 		int count = r.Short();
 		var ticks = r.Shorts( count );
 		var ids = r.Shorts( count );
-		if ( death && ticks.Length > 1 && ticks[^1] == 300 )
+		// Death clips can contain multi-second holds (even before the
+		// last key). Don't spread those waits over the fall during interpolation.
+		if ( death )
 		{
-			ticks = ticks[..^1];
+			int hold = Array.FindIndex( ticks, t => t >= 50 );
+			if ( hold > 0 ) ticks = ticks[..hold];
+			else if ( hold == 0 ) ticks[0] = 1;
 		}
 		var poses = new Transform[ticks.Length][];
 		for ( int i = 0; i < ticks.Length; i++ ) poses[i] = Pose( cache.File( 0, r.Short(), ids[i] ) );

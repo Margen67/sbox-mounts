@@ -18,6 +18,8 @@ internal sealed class Buffer530( byte[] bytes, int offset = 0 )
 		while ( Byte() != 0 ) { }
 		return System.Text.Encoding.Latin1.GetString( bytes, start, cursor - start - 1 );
 	}
+	public int Peek => bytes[cursor];
+	public int UnsignedSmart() => Peek < 128 ? Byte() : Short() - 32768;
 	public int Smart() => bytes[cursor] < 128 ? Byte() - 64 : Short() - 49152;
 	public byte[] Take( int length )
 	{
@@ -43,15 +45,15 @@ internal sealed class Buffer530( byte[] bytes, int offset = 0 )
 // archives needed while constructing that resource.
 internal sealed class Cache530( BaseFileSystem fs )
 {
-	const string Root = "mounts/RuneScape/Assets/rs530/";
+	const string Root = "mounts/RuneScape/Assets/2009scape/";
 	const string Prefix = Root + "cache/main_file_cache.";
 	const string ConfigPath = Root + "configs/npc_configs.json";
-	public Stream Configs() => fs.OpenRead( ConfigPath );
+	public Stream Configs( string name = "npc_configs" ) => fs.OpenRead( Root + $"configs/{name}.json" );
 	readonly Dictionary<int, Dictionary<int, int[]>> tables = new();
 	readonly Dictionary<(int, int), Dictionary<int, byte[]>> archives = new();
 
-	public static bool Available( BaseFileSystem fs ) => fs != null && fs.FileExists( ConfigPath ) && fs.FileExists( Prefix + "dat2" )
-		&& new[] { 0, 1, 2, 4, 7, 18, 20, 255 }.All( i => fs.FileExists( Prefix + "idx" + i ) );
+	public static bool Available( BaseFileSystem fs ) => fs != null && fs.FileExists( ConfigPath ) && fs.FileExists( Root + "configs/item_configs.json" ) && fs.FileExists( Root + "configs/npc_spawns.json" ) && fs.FileExists( Prefix + "dat2" )
+		&& new[] { 0, 1, 2, 4, 7, 16, 18, 19, 20, 255 }.All( i => fs.FileExists( Prefix + "idx" + i ) );
 
 	public byte[] Group( int index, int group )
 	{

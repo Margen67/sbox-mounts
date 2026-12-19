@@ -6,7 +6,7 @@ global using System.Threading.Tasks;
 
 namespace RuneScape;
 
-internal sealed class CacheModel( int id, NpcDefinition npc = null ) : ResourceLoader<RuneScapeMount>
+internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry entry = null ) : ResourceLoader<RuneScapeMount>
 {
 	struct Vertex
 	{
@@ -30,12 +30,12 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null ) : ResourceL
 
 	protected override object Load()
 	{
-		var rig = new CacheRig( Host.Reader(), npc );
+		var rig = new CacheRig( Host.Reader(), npc, entry );
 		rig.Read( id );
 		if ( rig.Faces.Count == 0 ) return null;
 		var model = Model.Builder.WithName( Path );
 		var bounds = BBox.FromPoints( rig.Positions );
-		if ( npc == null )
+		if ( npc == null || npc.ObjectNpc )
 		{
 			model.AddMesh( MakeMesh( rig, bounds ) );
 			var half = bounds.Size * 0.5f;
@@ -50,12 +50,20 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null ) : ResourceL
 		var hitboxes = model.AddHitboxSet();
 		var bones = new ModelBuilder.Bone[count];
 
+		var boneBounds = new BBox[count];
 		var bind = new Transform[count];
+		for ( int i = 0; i < count; i++ )
+			bind[i] = new Transform( rig.Center( rig.Parts[i].Pivot ) );
+		// SceneModel culls animated models by the individual bone-local boxes.
+		for ( int v = 0; v < rig.Positions.Count; v++ )
+		{
+			int bone = rig.Skin[v];
+			boneBounds[bone] = boneBounds[bone].AddPoint( rig.Positions[v] - bind[bone].Position );
+		}
 		for ( int i = 0; i < count; i++ )
 		{
 			var part = rig.Parts[i];
 			int p = part.Parent;
-			bind[i] = new Transform( rig.Center( part.Pivot ) );
 			var center = rig.Center( part.Label ) - bind[i].Position;
 			var half = part.Half * RuneNpc.Size;
 			if ( rig.Bodies == 1 && i == 0 )
@@ -64,7 +72,7 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null ) : ResourceL
 				half = new Vector3( Math.Max( bounds.Size.x / 2, 1 ), Math.Max( bounds.Size.y / 2, 1 ), Math.Max( bounds.Size.z / 2, 1 ) );
 			}
 			string name = $"part{i}";
-			bones[i] = new ModelBuilder.Bone( name, p < 0 ? null : bones[p].Name, bind[i].Position, Rotation.Identity );
+			bones[i] = new ModelBuilder.Bone( name, p < 0 ? null : bones[p].Name, bind[i].Position, Rotation.Identity ) { Bounds = boneBounds[i] };
 			if ( i >= rig.Bodies ) continue;
 			hitboxes.AddBox( $"hit_{name}", name, new BBox( center - half, center + half ) ).WithSurface( "flesh" );
 			var body = model.AddBody( i < 2 ? 5f : 1.5f, flesh, name ).SetBindPose( bind[i] ).SetDamping( 0.1f, 0.6f );
@@ -76,7 +84,10 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null ) : ResourceL
 		model.AddBones( bones );
 		model.WithMass( 26.5f );
 
-		model.AddMesh( MakeMesh( rig, bounds ) );
+		// Include animated poses in culling bounds. The source mesh can be a
+		// small part positioned well away from its bind-space origin.
+		var animationBounds = bounds;
+		bool hasIdle = false;
 		foreach ( var (name, sequence) in rig.Clips )
 		{
 			if ( sequence is < 0 or >= 65535 ) continue;
@@ -87,6 +98,17 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null ) : ResourceL
 				// AnimationBuilder uses a single frame rate. Keep the original clip
 				// duration and let the engine interpolate the cache's key poses.
 				float rate = 50f * poses.Length / ticks.Sum();
+				if ( name == "idle" ) hasIdle = true;
+				var world = new Transform[count];
+				foreach ( var pose in poses )
+				{
+					for ( int i = 0; i < count; i++ )
+					{
+						int p = rig.Parts[i].Parent;
+						world[i] = p < 0 ? pose[i] : world[p].ToWorld( pose[i] );
+						animationBounds = animationBounds.AddPoint( world[i].Position );
+					}
+				}
 				var animation = model.AddAnimation( name, rate ).WithLooping( name is "idle" or "walk" )
 					.WithInterpolationDisabled( false );
 				foreach ( var pose in poses ) animation.AddFrame( pose );
@@ -96,6 +118,17 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null ) : ResourceL
 				Log.Warning( $"NPC {npc.Id}, sequence {sequence}: {e.Message}" );
 			}
 		}
+		if ( !hasIdle )
+		{
+			var rest = new Transform[count];
+			for ( int i = 0; i < count; i++ )
+			{
+				int parent = rig.Parts[i].Parent;
+				rest[i] = parent < 0 ? bind[i] : bind[parent].ToLocal( bind[i] );
+			}
+			model.AddAnimation( "idle", 1 ).WithLooping( true ).AddFrame( rest );
+		}
+		model.AddMesh( MakeMesh( rig, animationBounds ) );
 		return model.Create();
 	}
 
