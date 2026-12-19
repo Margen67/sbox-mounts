@@ -2,6 +2,7 @@ global using System.Collections.Generic;
 global using System.Linq;
 using System.IO.Compression;
 
+using System.Buffers.Binary;
 namespace RuneScape;
 
 // Big-endian revision 530 values, including signed "smart" deltas.
@@ -52,10 +53,10 @@ internal sealed class Cache530( BaseFileSystem fs )
 	readonly Dictionary<int, Dictionary<int, int[]>> tables = new();
 	readonly Dictionary<(int, int), Dictionary<int, byte[]>> archives = new();
 
-	public static bool Available( BaseFileSystem fs ) => fs != null && fs.FileExists( ConfigPath ) && fs.FileExists( Root + "configs/item_configs.json" ) && fs.FileExists( Root + "configs/npc_spawns.json" ) && fs.FileExists( Prefix + "dat2" )
-		&& new[] { 0, 1, 2, 4, 7, 16, 18, 19, 20, 255 }.All( i => fs.FileExists( Prefix + "idx" + i ) );
+	public static bool Available( BaseFileSystem fs ) => fs != null && fs.FileExists( ConfigPath ) && fs.FileExists( Root + "configs/xteas.json" ) && fs.FileExists( Root + "configs/item_configs.json" ) && fs.FileExists( Root + "configs/npc_spawns.json" ) && fs.FileExists( Prefix + "dat2" )
+		&& new[] { 0, 1, 2, 4, 5, 7, 8, 9, 16, 18, 19, 20, 26, 255 }.All( i => fs.FileExists( Prefix + "idx" + i ) );
 
-	public byte[] Group( int index, int group )
+	public byte[] Group( int index, int group, int[] key = null )
 	{
 		using var table = fs.OpenRead( Prefix + "idx" + index );
 		var header = new byte[8];
@@ -77,6 +78,29 @@ internal sealed class Cache530( BaseFileSystem fs )
 			data.ReadExactly( packed, offset, Math.Min( 512, length - offset ) );
 		}
 
+		// The JS5 container's first five bytes and trailing revision are plaintext.
+		if ( key is { Length: 4 } && key.Any( k => k != 0 ) )
+		{
+			var dataBytes = packed.AsSpan( 5, packed.Length - 7 );
+			for ( int i = 0; i + 8 <= dataBytes.Length; i += 8 )
+			{
+				var block = dataBytes.Slice( i, 8 );
+				uint a = BinaryPrimitives.ReadUInt32BigEndian( block );
+				uint b = BinaryPrimitives.ReadUInt32BigEndian( block[4..] );
+				unchecked
+				{
+					uint sum = 0xc6ef3720;
+					for ( int round = 0; round < 32; round++ )
+					{
+						b -= ((a << 4 ^ a >> 5) + a) ^ (sum + (uint)key[sum >> 11 & 3]);
+						sum -= 0x9e3779b9;
+						a -= ((b << 4 ^ b >> 5) + b) ^ (sum + (uint)key[sum & 3]);
+					}
+				}
+				BinaryPrimitives.WriteUInt32BigEndian( block, a );
+				BinaryPrimitives.WriteUInt32BigEndian( block[4..], b );
+			}
+		}
 		var input = new Buffer530( packed );
 		int codec = input.Byte(), size = input.Int();
 		if ( codec == 0 ) return input.Take( size );
@@ -104,6 +128,15 @@ internal sealed class Cache530( BaseFileSystem fs )
 		return result;
 	}
 
+	readonly Dictionary<int,int> names = new();
+	public int Region( string name )
+	{
+		Table( 5 );
+		int hash = 0;
+		foreach ( char c in name ) hash = unchecked( hash * 31 + c );
+		return names.GetValueOrDefault( hash, -1 );
+	}
+
 	public Dictionary<int, int[]> Table( int index )
 	{
 		if ( !tables.TryGetValue( index, out var table ) )
@@ -114,7 +147,12 @@ internal sealed class Cache530( BaseFileSystem fs )
 			if ( version == 6 ) r.Skip( 4 );
 			int flags = r.Byte(), count = r.Short();
 			var ids = r.Shorts( count, true );
-			r.Skip( count * (8 + (flags & 1) * 4 + (flags & 2) * 32) );
+			if ( (flags & 1) != 0 )
+			{
+				if ( index == 5 ) foreach ( int id in ids ) names[r.Int()] = id;
+				else r.Skip( 4 * count );
+			}
+			r.Skip( count * (8 + (flags & 2) * 32) );
 			var sizes = r.Shorts( count );
 			table = new();
 			for ( int i = 0; i < count; i++ ) table.Add( ids[i], r.Shorts( sizes[i], true ) );
