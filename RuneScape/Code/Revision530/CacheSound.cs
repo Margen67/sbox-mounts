@@ -1,6 +1,9 @@
 namespace RuneScape;
 
-internal sealed class CacheSound( int id ) : ResourceLoader<RuneScapeMount>
+internal sealed class CacheSound
+#if !RS_TEST
+	( int id ) : ResourceLoader<RuneScapeMount>
+#endif
 {
 	const int Rate = 22050;
 	static readonly int[] Noise = MakeNoise();
@@ -246,6 +249,8 @@ internal sealed class CacheSound( int id ) : ResourceLoader<RuneScapeMount>
 		return pcm;
 	}
 
+	#if !RS_TEST
 	protected override object Load() => SoundFile.FromPcm( Path, Synthesize( Host.Reader().Group( 4, id ),Host.CombatSounds.Contains(id) ),
 		new SoundFile.PcmOptions { Channels = 1, Rate = Rate, LoopStart = -1 } );
+#endif
 }

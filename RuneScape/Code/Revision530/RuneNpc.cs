@@ -21,10 +21,12 @@ public sealed partial class RuneNpc : BaseNpc, Component.IPressable
 	[Property] public float Reach { get; set; }
 	PlayerController attacker;
 	[Sync] public GameObject Leader { get; private set; }
+	[ConVar("rs.friendlyfire", ConVarFlags.Replicated)]
+	public static bool FriendlyFire { get; set; } = true;
 	public bool Friendly => Faction == Factions.Ally;
 
-	bool IPressable.CanPress( IPressable.Event e ) => Friendly && Mobile && !dying;
-	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) => !Friendly || !Mobile ? null :
+	bool IPressable.CanPress( IPressable.Event e ) => !stream.IsValid() && Friendly && Mobile && !dying;
+	IPressable.Tooltip? IPressable.GetTooltip( IPressable.Event e ) => stream.IsValid() || !Friendly || !Mobile ? null :
 		Leader.IsValid() ? new IPressable.Tooltip( "#npc.action.stop_following", "person_off", null )
 			: new IPressable.Tooltip( "#npc.action.follow", "follow_the_signs", null );
 
@@ -37,7 +39,7 @@ public sealed partial class RuneNpc : BaseNpc, Component.IPressable
 	[Rpc.Host]
 	void ToggleFollow( GameObject source )
 	{
-		if ( !Friendly || !Mobile || dying || !source.IsValid() ) return;
+		if ( stream.IsValid() || !Friendly || !Mobile || dying || !source.IsValid() ) return;
 		var player = source.Root.GetComponent<PlayerController>();
 		if ( !player.IsValid() || (Networking.IsActive && Rpc.Caller != null && player.Network.Owner != Rpc.Caller) ) return;
 		Leader = Leader == player.GameObject ? null : player.GameObject;
@@ -47,7 +49,7 @@ public sealed partial class RuneNpc : BaseNpc, Component.IPressable
 
 	protected override BaseSchedule SelectSchedule()
 	{
-		if ( !Friendly || !Mobile || !Leader.IsValid() ) return base.SelectSchedule();
+		if ( stream.IsValid() || !Friendly || !Mobile || !Leader.IsValid() ) return base.SelectSchedule();
 		var follow = GetSchedule<FollowSchedule>();
 		follow.Target = Leader;
 		return follow;
@@ -103,7 +105,7 @@ public sealed partial class RuneNpc : BaseNpc, Component.IPressable
 		Renderer.Sequence.Time = 0;
 		int index = clip switch { "attack" => 0, "hurt" => 1, "death" => 2, _ => -1 };
 		if ( index < 0 || index >= Audio.Length || Audio[index] <= 0 || Application.IsHeadless ) return;
-		var file = SoundFile.Load( $"mount://2009scape/sounds/{Audio[index]}.vsnd" );
+		var file = SoundFile.Load( $"mount://2009scape/sounds/v2/{Audio[index]}.vsnd" );
 		if ( !file.IsValid() ) return;
 		var sound = Sound.PlayFile( file );
 		if ( sound.IsValid() ) sound.Position = WorldPosition + Vector3.Up * 30 * Size;
@@ -111,7 +113,7 @@ public sealed partial class RuneNpc : BaseNpc, Component.IPressable
 
 	protected override void OnDamaging( Component.IDamageable.DamageEvent damage )
 	{
-		if ( dying )
+		if ( dying || Friendly && !FriendlyFire )
 		{
 			damage.Cancelled = true;
 			return;
@@ -149,7 +151,7 @@ public sealed partial class RuneNpc : BaseNpc, Component.IPressable
 	void DeathSound()
 	{
 		if ( Application.IsHeadless ) return;
-		var file = SoundFile.Load($"mount://2009scape/sounds/{Audio[2]}.vsnd");
+		var file = SoundFile.Load($"mount://2009scape/sounds/v2/{Audio[2]}.vsnd");
 		if ( !file.IsValid() ) return;
 		var sound = Sound.PlayFile(file);
 		if ( sound.IsValid() ) sound.Position = WorldPosition;

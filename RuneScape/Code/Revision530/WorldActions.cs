@@ -36,7 +36,7 @@ public sealed partial class RegionStream
 		var stream = scene.GetAllComponents<RegionStream>().FirstOrDefault();
 		if ( stream.IsValid() && stream.regions.GetValueOrDefault(Region(pos)) is { } area )
 			plane = Enumerable.Range(0,4).MinBy(p=>Math.Abs(area.Tiles[p,x&63,y&63].Height*WorldTerrain.Unit-pos.z));
-		Log.Info($"Tile {x},{y},{plane} | region {x>>6},{y>>6} ({((x>>6)<<8)+(y>>6)}) | local {x&63},{y&63} | position {pos} | view {scene.Camera.WorldRotation.Angles()}");
+		Log.Info($"Tile {x},{y},{plane} | region {x>>6},{y>>6} ({((x>>6)<<8)+(y>>6)}) | local {x&63},{y&63} | position {pos} | view Pitch = {scene.Camera.WorldRotation.Angles().pitch:F2}, Yaw = {scene.Camera.WorldRotation.Angles().yaw:F2}");
 	}
 
 	readonly Dictionary<PlayerController,Vector3> safe = new();
@@ -78,7 +78,7 @@ public sealed partial class RegionStream
 		var stream = scene?.GetAllComponents<RegionStream>().FirstOrDefault();
 		var player = scene?.GetAllComponents<PlayerController>().FirstOrDefault(p => p.Active && !p.IsProxy);
 		if ( !stream.IsValid() || !player.IsValid() ) return;
-		if ( WorldMap.Places.TryGetValue(region,out var tile) ) stream.Go(player,tile,WorldMap.Plane(region));
+		if ( WorldMap.Places.TryGetValue(region.Replace(" ",""),out var tile) ) stream.Go(player,tile,WorldMap.Plane(region));
 		else if ( int.TryParse(region,out int x) && x >= 0 && x <= 65535 )
 		{
 			if ( y < 0 ) (x,y) = (x>>8,x&255);
@@ -182,9 +182,11 @@ public sealed partial class RegionStream
 		}
 	}
 
+	ScreenPanel idScreen;
+	readonly List<Sandbox.UI.Label> captions = new();
 	void DrawLabels()
 	{
-		if ( !Scene.Camera.IsValid() ) return;
+		if ( !Scene.Camera.IsValid() || Screen.Height < 16 || Screen.Width < 1 ) return;
 		var camera = Scene.Camera;
 
 		var ids = filters.Split(',');
@@ -193,24 +195,48 @@ public sealed partial class RegionStream
 		void Print(string text,Vector2 pos,Color color) => draws.Add((text,pos,color));
 		void Paint()
 		{
-			if ( draws.Count == 0 ) return;
-			using var painter = camera.BeginHud();
-			foreach ( var (text,pos,color) in draws )
+			if ( !idScreen.IsValid() )
 			{
-				var style = TextStyle.Default with { FontName="Arial",FontSize=14,FontWeight=700,Alignment=TextFlag.Center };
-				painter.TextStyle = style with { Color=Color.Black };
-				painter.Text(text,new Rect(pos.x-599,pos.y-9,1200,20));
-				painter.TextStyle = style with { Color=color };
-				painter.Text(text,new Rect(pos.x-600,pos.y-10,1200,20));
+				if ( draws.Count == 0 ) return;
+				var root = new GameObject(GameObject,true,"RuneScape HUD");
+				root.Flags |= GameObjectFlags.NotNetworked | GameObjectFlags.NotSaved;
+				idScreen = root.AddComponent<ScreenPanel>();
+				captions.Clear();
+			}
+			var panel = idScreen.GetPanel();
+			if ( panel == null ) return;
+			for ( int i=0; i<Math.Max(draws.Count,captions.Count); i++ )
+			{
+				if ( i>=captions.Count )
+				{
+					var label = new Sandbox.UI.Label { Parent = panel };
+					label.Style.Position = Sandbox.UI.PositionMode.Absolute;
+					label.Style.PointerEvents = Sandbox.UI.PointerEvents.None;
+					label.Style.FontFamily = "Arial";
+					label.Style.FontWeight = 700;
+					label.Style.TextAlign = Sandbox.UI.TextAlign.Center;
+					captions.Add(label);
+				}
+				var line = captions[i];
+				line.Style.Display = i<draws.Count ? Sandbox.UI.DisplayMode.Flex : Sandbox.UI.DisplayMode.None;
+				if ( i>=draws.Count ) continue;
+				var (text,pos,color) = draws[i];
+				line.Text = text;
+				line.Style.FontSize = 14*panel.ScaleFromScreen;
+				line.Style.FontColor = color;
+				line.Style.Width = 1200*panel.ScaleFromScreen;
+				line.Style.Left = (pos.x-600)*panel.ScaleFromScreen;
+				line.Style.Top = (pos.y-9)*panel.ScaleFromScreen;
 			}
 		}
+
 		if ( sign != null && !signTime ) Print(sign,Screen.Size*0.5f,Color.Yellow);
 		var occupied = new HashSet<(int,int)>();
 		void Label( Vector3 pos,string text )
 		{
 			if ( camera.WorldPosition.Distance(pos) > DebugDistance ) return;
-			var screen = camera.BBoxToScreenPixels(new BBox(pos-1,pos+1),out var behind).Center;
-			if ( behind || screen.x < 0 || screen.y < 0 || screen.x >= Screen.Width || screen.y >= Screen.Height ) return;
+			var screen = camera.BBoxToScreenPixels(new BBox(pos-1,pos+1),out var visible).Center;
+			if ( !visible || screen.x < 0 || screen.y < 0 || screen.x >= Screen.Width || screen.y >= Screen.Height ) return;
 			int width = Math.Max(1,(int)(Screen.Width/180));
 			int columns = Math.Clamp((text.Length*8+179)/180,1,width);
 			int x = Math.Clamp((int)screen.x/180,0,width-columns), y = (int)screen.y/16;
@@ -228,8 +254,8 @@ public sealed partial class RegionStream
 		void Actor(Vector3 pos,NpcDefinition npc)
 		{
 			if ( camera.WorldPosition.Distance(pos) > DebugDistance ) return;
-			var screen = camera.BBoxToScreenPixels(new BBox(pos-1,pos+1),out bool behind).Center;
-			if ( behind ) return;
+			var screen = camera.BBoxToScreenPixels(new BBox(pos-1,pos+1),out bool visible).Center;
+			if ( !visible ) return;
 			if ( !npc.ObjectNpc && npc.Name is not (null or "null" or "") ) Print(npc.Name,screen,Color.Yellow);
 			string label = Show("npcs") || (npc.ObjectNpc && Show("entities")) ? $"N {Named(npc.Id,npc.Name)}" : "";
 			if ( Show("models") ) label += $" M {string.Join(",",npc.Models)}";
@@ -375,7 +401,13 @@ public sealed class WorldAction : Component, Component.IPressable
 		int first = (angle+mod+4)%4;
 		if ( second == null )
 		{
-			Open(closed+offset*mod,first);
+			if ( replacement==4577 )
+			{
+				replacement = 4578;
+				Open(closed+offset*mod+Vector3.Backward*WorldTerrain.TileSize,3);
+				replacement = 4577;
+			}
+			else Open(closed+offset*mod,first);
 			return true;
 		}
 		bool lower = second.Tile.X<Tile.X || second.Tile.Y<Tile.Y;

@@ -38,10 +38,11 @@ The origin is tile 3232,3232. Each region is 64 tiles square. The active window 
 | --- | --- |
 | `rs.teleport Varrock` | Travel to a named map |
 | `rs.teleport 50 50` or `rs.teleport 12850` | Travel by region coordinates or packed region ID |
-| `rs.position` | Print tile, nearest plane, region, packed ID, local tile, world position and camera angles |
+| `rs.position` | Print tile, nearest plane, region, packed ID, local tile, world position and camera pitch and yaw |
 | `rs.debug_ids models,npcs` | Show a case-insensitive comma-separated selection of models, npcs, entities, objects and textures |
 | `rs.debug_ids all` | Show all categories, cursor details and missing interaction warnings |
 | `rs.debug_ids off` | Clear the selection |
+| `rs.friendlyfire false` | Protect allied NPCs from damage. Defaults to true. Follow is disabled on streamed RuneScape maps |
 | `rs.debug_distance 320` | Label distance in s&box units, 1 to 8192 |
 | `rs.interpolate true` | Interpolate between animation keys. Change before loading a model. Restart to rebuild cached clips |
 | `music_volume 0.25` | Set the built-in s&box music volume from 0 to 1 |
@@ -49,15 +50,15 @@ The origin is tile 3232,3232. Each region is 64 tiles square. The active window 
 
 ## Map selector and travel
 
-Map names are also arguments to `rs.teleport`. The selector uses the spell's landing tile and plane. During play, travel waits for collision and searches outward only when the exact tile is obstructed. Numeric region travel starts at the center. Previews read terrain and walls from the original world map in index 23 without label or icon layers. Paddewwa uses the surface above its dungeon.
+Use quotes around multiword destinations, for example `rs.teleport "Grand Exchange"`. Compact aliases still work with this command. The selector uses the spell's landing tile and plane. During play, travel waits for collision and searches outward only when the exact tile is obstructed. Numeric region travel starts at the center. Previews read terrain and walls from the original world map in index 23 without label or icon layers. Paddewwa uses the surface above its dungeon.
 
 | Source | Names |
 | --- | --- |
-| Modern, home, alternate and Teleother | Lumbridge, LumbridgeHome, TeleotherLumbridge, Varrock, GrandExchange, Falador, Camelot, SeersVillage, Ardougne, Watchtower, Trollheim, ApeAtoll |
+| Modern and alternate | Lumbridge, Varrock, Grand Exchange, Falador, Camelot, Seers Village, Ardougne, Watchtower, Trollheim, Ape Atoll |
 | Ancient | Edgeville, Paddewwa, Senntisten, Kharyrll, Lassar, Dareeyak, Carrallangar, Annakarl, Ghorrock |
-| Lunar, including shared group destinations | LunarHome, Moonclan, Ourania, Waterbirth, BarbarianOutpost, PortKhazard, FishingGuild, Catherby, IcePlateau |
+| Lunar, including shared group destinations | Lunar Home, Moonclan, Ourania, Waterbirth, Barbarian Outpost, Port Khazard, Fishing Guild, Catherby, Ice Plateau |
 | Player house exterior portals | Rimmington, Taverley, Pollnivneach, Rellekka, Brimhaven, Yanille |
-| Additional jewellery destinations | Draynor, AlKharid, Karamja |
+| Additional jewellery destinations | Draynor, Al Kharid, Karamja |
 
 Use nearby doors, gates, portals and climbable scenery with the use key. With the context cursor visible, point at scenery and right-click for its cache options. The mount opens its own menu. Batched scenery uses collision triangle ranges to look up the object. If the trace has no triangle, the nearest placement is an estimate. Examine is excluded.
 
@@ -68,7 +69,7 @@ The server implements object interactions in Java and Kotlin. The client runs Ru
 ## Spawn commands
 
 ```
-spawn mount:mount://2009scape/models/parts/000/25.vmdl
+spawn mount:mount://2009scape/models/v2/parts/000/25.vmdl
 spawn mountprefab:mount://2009scape/entities/npcs/0000.prefab
 spawn mountprefab:mount://2009scape/entities/npcs/0100.prefab
 spawn mountprefab:mount://2009scape/entities/npcs/1769.prefab
@@ -84,15 +85,17 @@ Set `rs.scale 1.1` to restore the default. The saved range is 0.1 to 5. Restart 
 * The mount translates lighting to s&box ambient, directional and point lights. The directional light casts dynamic shadows. The sky uses RT4's atmospheric clear color. Water uses the underwater terrain, overlay color and opacity, and animated noise. These shaders approximate the client’s fixed-function rendering. Custom light presets, full underwater camera effects and exact overlay transitions are incomplete.
 * Index 16 scenery is batched by region. Models use the placement shape where available. Conditional object variants use the first visible form. Seasonal overrides and quest state are unavailable.
 * The [server](https://gitlab.com/2009scape/2009scape/-/tree/0fdbf323d/Server) supplies NPC placements, facing and walk flags. NPC.java supplies the default home radius and random timing. Native NPCs use s&box physics and obstruction tests for roaming. Scripted routes, special movement types, exact pathfinding, respawn timers and full server combat are incomplete. Friendly NPCs take damage and use 3 HP when their source health is absent or zero.
-* Non-weapon items are models under models/items. The weapon tab uses equipment slot 3. Test swings require a melee interface, attack speed and attack animation in the server data. Eligible weapons use a shared 80-unit melee trace with 10 Sandbox damage. Other equipment can be held without firing. The hands use a static s&box pose.
+* Non-weapon items are models under models/v2/items. The weapon tab uses equipment slot 3. Test swings require a melee interface, attack speed and attack animation in the server data. Eligible weapons use a shared 80-unit melee trace with 10 Sandbox damage. Bows, crossbows and thrown weapons use server equipment data and the accurate ranged damage formula at level 99 with no additional ammunition bonus. Combat spells appear individually under Weapons, using a shared staff. SpellType and server spell handlers provide base maxima. AttackMotion samples the humanoid forearm track and applies its relative pose to the hands and weapon. This is a rigid grip adaptation. Projectiles use a trace. Runes, ammunition consumption, debuffs, teleblocking, area effects, accuracy and equipment requirements are incomplete.
 * Human skeletons are matched by anatomical skin groups across animation sets, including alternate waist and robe anchors. Compatible human and goblin skeletons use 13-body ragdolls. Other skeletons use a single body. Missing sounds are skipped. Object NPC classification is inferred from interactions, stats and movement.
-* HD model mapping includes cylindrical, planar and spherical projections. Mixed underlays use an opaque base and additional ordered passes with corner alpha. [Garryscape](https://github.com/Margen67/Garryscape) supplies reference model and floor IDs for native s&box surfaces, non-solid parts, texture-specific collision, seam strips and visual caps. Repairs are selective. Open, concave or nonplanar boundaries may remain visible. Source collision simplification is omitted. Animated scenery uses cache skin groups and static collision. Animation keys use the client’s 50 Hz clock.
+* HD model mapping includes cylindrical, planar and spherical projections. Mixed underlays use an opaque base and additional ordered passes with corner alpha. [Garryscape](https://github.com/Margen67/Garryscape) supplies reference model and floor IDs for native s&box surfaces, non-solid parts, texture-specific collision, seam strips and visual caps. Seam strips and caps inherit collision from the selected model and texture. Static placement meshes preserve the original triangles. Repairs are selective. Open, concave or nonplanar boundaries may remain visible. Source collision simplification is omitted. Animated scenery uses cache skin groups and static collision. Animation keys use the client’s 50 Hz clock.
 * Water uses tagged trigger strips with native buoyancy and swimming. Shorelines and waterfowl movement use tile coverage. The camera uses radial distance fog and switches to a shorter range below water. Combat uses hull sweeps, floor checks, bounded local routing and a progress timeout. Ragdolls start from the live pose.
-* Music uses region assignments, index 6 songs, index 15 patches and the original index 14 Vorbis or index 4 synthesized samples. A partially populated client cache can lack songs and instruments. The optional server cache supplies them. Song530 decodes the cache event streams and builds an in-memory SoundFont. MeltySynth renders the MIDI notes and the mount downmixes to mono. SoundFont envelopes approximate the original patches. Pitch bends, vibrato, some controllers and tile-specific changes remain incomplete. Unavailable patches are skipped.
+* Music uses region assignments, index 6 songs, index 15 patches and the original index 14 Vorbis or index 4 synthesized samples. A partially populated client cache can lack songs and instruments. The optional server cache supplies them. Song530 decodes the packed event streams and mixes the original sample loops at 22,050 Hz. It uses 100 Hz patch envelopes, vibrato, sustain, expression, volume and pitch bend from the client. Stereo pan, portamento, some controllers and exclusive note groups remain incomplete. The final mono stream is peak normalized.
 
 ## Maintenance and checks
 
-Revision-specific code lives in [Code/Revision530](Code/Revision530). [MeltySynth](https://github.com/sinshu/meltysynth/tree/4ba079c9ee1453b03be7e164d254f48426f0aac3) lives in Code/ThirdParty/MeltySynth under its [MIT license](Code/ThirdParty/MeltySynth/LICENSE.txt). This subset includes the synthesizer and SoundFont reader. The s&box build uses streams, scalar sample operations and no Debug.Assert calls. Keep cache data, SoundFonts, compiled shaders, DLLs and thumbnails out of Git.
+Revision-specific code lives in [Code/Revision530](Code/Revision530). Edit [overrides.json](Code/Revision530/overrides.json) and run `python Code/Revision530/generate.py` from this directory. Commit both the JSON and generated SurfaceRules.cs. The mount compiles the switch tables and does no JSON parsing for these rules at runtime. Model, material, instrument and sound paths use v2 to invalidate older cached resources. Keep game data, renders, binaries and compiled shaders out of Git.
+
+[Regression instructions](Regression/README.md) cover the RT4 audio comparisons, camera alignment, s&box captures, doors, labels and weapon checks.
 
 To reproduce the streaming benchmark, load Lumbridge in a fresh isolated editor scene, place a camera at (0,0,170), and measure 330 calls to Scene.GameTick at 1/60 second. Wait 16 ms between calls outside the timer. At tick 190 move the camera 3200 units along Vector3.Left. Compare the maximum time before and after the move, total tick time, number of ticks above 33 ms and number of loaded regions. This measures scene ticks, not GPU frames. Cache warmth, hardware and other editor activity affect the result.
 

@@ -6,7 +6,7 @@ internal sealed class WorldMap( string name,int tileX,int tileY ) : SceneLoader<
 	internal static readonly Dictionary<string,(int X,int Y)> Places = new(StringComparer.OrdinalIgnoreCase)
 	{
 		// ModernListeners, TeleotherSpells and worldprops/default.conf.
-		["Lumbridge"] = (3221,3219), ["LumbridgeHome"] = (3222,3218), ["TeleotherLumbridge"] = (3222,3217),
+		["Lumbridge"] = (3221,3219),
 		["Varrock"] = (3213,3424), ["GrandExchange"] = (3165,3472), ["Falador"] = (2965,3378),
 		["Camelot"] = (2758,3478), ["SeersVillage"] = (2725,3485), ["Ardougne"] = (2662,3307),
 		["Watchtower"] = (2549,3112), ["Trollheim"] = (2891,3678), ["ApeAtoll"] = (2795,2798),
@@ -24,7 +24,9 @@ internal sealed class WorldMap( string name,int tileX,int tileY ) : SceneLoader<
 		["Draynor"] = (3104,3249), ["AlKharid"] = (3292,3175), ["Karamja"] = (2919,3175)
 	};
 
-	internal static int Plane( string place ) => place.Equals("ApeAtoll",StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+	internal static string Title(string name) => string.Concat(name.Select((c,i) => i > 0 && char.IsUpper(c) ? $" {c}" : c.ToString()));
+
+	internal static int Plane( string place ) => place.Replace(" ","").Equals("ApeAtoll",StringComparison.OrdinalIgnoreCase) ? 1 : 0;
 
 	protected override Texture GetThumbnail() => Host.Atlas.Preview(tileX,tileY);
 
@@ -142,11 +144,6 @@ public sealed partial class RegionStream : Component
 			fog.Mode = FogMode.Distance;
 			fog.DistanceMetric = FogDistanceMetric.Radial;
 			fog.DistanceRange = new Vector2(Math.Max(50,6144-data.Depth),6656)*WorldTerrain.Unit;
-			if ( WaterAt(focus) is float level && focus.z < level )
-			{
-				fog.Color = new Color(0.08f,0.23f,0.28f);
-				fog.DistanceRange = new Vector2(0,220);
-			}
 			fog.MaximumOpacity = fog.FalloffExponent = 1;
 			fog.HeightEnabled = fog.SunLightingEnabled = false;
 			fog.ColorSource = FogColorSource.Constant;
@@ -163,7 +160,22 @@ public sealed partial class RegionStream : Component
 		if ( refresh ) UpdateRegions();
 		Pump();
 		UpdateTravel();
-		DrawLabels();
+		if ( !Application.IsHeadless && Scene.Camera.IsValid() )
+		{
+			var eye = Scene.Camera.WorldPosition;
+			Vector4 water = default;
+			if ( WaterAt(eye) is float level && eye.z<level )
+			{
+				var key = Region(eye);
+				var local = (eye-WorldTerrain.Origin(key.Item1,key.Item2))/WorldTerrain.TileSize;
+				var tile = regions[key].Tiles[0,Math.Clamp((int)local.y,0,63),Math.Clamp((int)-local.x,0,63)];
+				var tint = WorldTerrain.Linear(mount.Floors.Over[tile.Overlay].WaterColor);
+				water = new Vector4(tint.x,tint.y,tint.z,level);
+			}
+			Scene.RenderAttributes.Set("RSWater",water);
+			DrawLabels();
+		}
+
 		for ( int i = 0; i < 2 && pending.Count != 0; i++ )
 		{
 			var (parent,spawn,position) = pending.Dequeue();
@@ -204,7 +216,7 @@ public sealed partial class RegionStream : Component
 
 	sealed class Prepared
 	{
-		public readonly HdBatch Ground = new(), Scenery = new(), Decor = new();
+		public readonly HdBatch Ground = new(), Liquid = new(), Scenery = new(), Decor = new();
 		public readonly List<(Vector3 Position,CatalogEntry Entry,string Models,int[] Textures,(int X,int Y,int Plane) Tile)> Labels = new();
 		public readonly List<(CatalogEntry Entry,Vector3 Origin)> Sounds = new();
 		public readonly List<(CatalogEntry Entry,Vector3 Origin,Rotation Rotation,HdBatch Mesh,bool Solid,(int X,int Y,int Plane) Tile,int Angle,int Shape)> Dynamic = new();
@@ -273,11 +285,11 @@ public sealed partial class RegionStream : Component
 	Prepared Prepare( int x,int y,Dictionary<(int,int),RegionData> snapshot )
 	{
 		var reader = mount.Reader();
-		var parts = new Dictionary<(int,int),HdBatch>();
+		var parts = new Dictionary<(int,int,bool),HdBatch>();
 		var area = snapshot[(x,y)];
 		var terrain = new WorldTerrain(mount,snapshot,x,y);
 		var result = new Prepared();
-		for ( int plane = area.Bed == null ? 0 : -1; plane < 4; plane++ ) terrain.Ground(result.Ground,plane);
+		for ( int plane = area.Bed == null ? 0 : -1; plane < 4; plane++ ) terrain.Ground(result.Ground,result.Liquid,plane);
 		var scenery = result.Scenery;
 		var decor = result.Decor;
 		foreach ( var loc in area.Locations )
@@ -299,13 +311,14 @@ public sealed partial class RegionStream : Component
 			bool interact = IsDoor(obj) || Portals.ContainsKey(obj.Id) || Special.ContainsKey(tile) ||
 				obj.Actions.Any(TravelAction) || obj.Id == 18493;
 			string ids = model >= 0 ? model.ToString() : string.Join(",",obj.Models);
-			if ( !parts.TryGetValue((obj.Id,model),out var mesh) )
+			bool wall = loc.Shape is 0 or 1 or 2 or 3 or 9;
+			if ( !parts.TryGetValue((obj.Id,model,wall),out var mesh) )
 			{
 				var part = model < 0 ? obj : new CatalogEntry(obj.Id) { Models = [model], Colors = obj.Colors, Textures = obj.Textures,
 					Scale = obj.Scale,Offset = obj.Offset,Mirror = obj.Mirror };
 				var rig = new CacheRig(reader,null,part);
 				rig.Read(0);
-				parts[(obj.Id,model)] = mesh = CacheModel.MakeMesh(rig,mount.Floors);
+				parts[(obj.Id,model,wall)] = mesh = CacheModel.MakeMesh(rig,mount.Floors,wall);
 			}
 			result.Labels.Add((origin,obj,ids,mesh.TextureIds().ToArray(),tile));
 			float Contour( Vector3 pos ) => (terrain.Height(pos.y/WorldTerrain.TileSize,-pos.x/WorldTerrain.TileSize,loc.Plane)-h)*WorldTerrain.Unit;
@@ -318,26 +331,30 @@ public sealed partial class RegionStream : Component
 			void Place( int angle, bool mirror )
 			{
 				var rot = Rotation.FromYaw(-90*angle-(loc.Shape is 6 or 7 or 8 or 11 ? 45 : 0));
+				// LocType translates after rotation. CacheRig includes this offset for inventory models.
+				var offset = obj.Offset*WorldTerrain.Unit;
+				var placed = origin+offset-rot*offset;
 				if ( (animate || interact) && !mirror )
 				{
 					var local = new HdBatch();
 					local.Place(mesh,Vector3.Zero,Rotation.Identity,solid || interact,false,null,mount.Doors.GetValueOrDefault(obj.Id).Metal ? (byte)2 : SurfaceFor(obj));
-					result.Dynamic.Add((obj,origin,rot,local,solid || interact,tile,angle,loc.Shape));
+					result.Dynamic.Add((obj,placed,rot,local,solid || interact,tile,angle,loc.Shape));
 				}
 				else
 				{
 					var batch = obj.Shadow ? scenery : decor;
-					batch.Place(mesh,origin,rot,solid,mirror,obj.Contour || SurfaceRules.Contour(source) ? Contour : null,SurfaceFor(obj));
+					batch.Place(mesh,placed,rot,solid,mirror,obj.Contour || SurfaceRules.Contour(source) ? Contour : null,SurfaceFor(obj));
 					batch.RecordPlacement(result.Labels.Count-1);
 				}
 			}
 			Place(loc.Angle+(loc.Shape == 7 ? 2 : 0),loc.Shape==2);
 			if ( loc.Shape is 2 or 8 ) Place(loc.Angle+(loc.Shape==2 ? 1 : 2),false);
 		}
-		var textureIds = result.Ground.TextureIds().Concat(scenery.TextureIds()).Concat(decor.TextureIds())
+		var textureIds = result.Ground.TextureIds().Concat(result.Liquid.TextureIds()).Concat(scenery.TextureIds()).Concat(decor.TextureIds())
 			.Concat(result.Dynamic.SelectMany(item => item.Mesh.TextureIds()));
 		mount.Materials.Prepare(reader,textureIds);
 		result.Ground.PrepareBuffers();
+		result.Liquid.PrepareBuffers();
 		scenery.PrepareBuffers();
 		decor.PrepareBuffers();
 		return result;
@@ -356,6 +373,7 @@ public sealed partial class RegionStream : Component
 		yield return 0;
 		foreach ( int step in Upload(root,data.Decor,"Non-shadow scenery",false) ) yield return step;
 		yield return 0;
+		foreach ( int step in Upload(root,data.Liquid,"Water surface",false) ) yield return step;
 		AddWater(root,area);
 		foreach ( var (obj,origin) in data.Sounds )
 		{

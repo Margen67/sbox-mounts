@@ -10,7 +10,7 @@ internal sealed class Instrument530
 	internal sealed class Envelope
 	{
 		public byte[] Attack, Release;
-		public int Decay, AttackRate, ReleaseRate, SustainRate;
+		public int Speed, Depth, Delay, Decay, AttackRate, ReleaseRate, SustainRate;
 
 		public static double Value( byte[] curve,double time )
 		{
@@ -139,6 +139,9 @@ internal sealed class Instrument530
 			if ( shape.Release.Length > 0 ) shape.ReleaseRate = r.Byte();
 			if ( shape.Decay > 0 ) shape.SustainRate = r.Byte();
 		}
+		foreach ( var shape in shapes ) shape.Speed = r.Byte();
+		foreach ( var shape in shapes ) if ( shape.Speed > 0 ) shape.Depth = r.Byte();
+		foreach ( var shape in shapes ) if ( shape.Depth > 0 ) shape.Delay = r.Byte();
 	}
 }
 
@@ -154,7 +157,7 @@ internal sealed class Sample530
 	public Sample530( byte[] sound )
 	{
 		Rate = 22050;
-		var pcm = CacheSound.Synthesize(sound);
+		var pcm = CacheSound.Synthesize(sound,true);
 		Pcm = new short[pcm.Length/2];
 		for ( int i = 0; i < Pcm.Length; i++ ) Pcm[i] = BitConverter.ToInt16(pcm,2*i);
 		var tail = new Buffer530(sound,sound.Length-4);

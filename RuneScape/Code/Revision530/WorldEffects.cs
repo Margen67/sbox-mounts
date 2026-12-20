@@ -42,7 +42,7 @@ public sealed class AreaSound : Component
 	bool started;
 	SoundHandle Play( int id,float distance )
 	{
-		var file = SoundFile.Load( $"mount://2009scape/sounds/{id}.vsnd" );
+		var file = SoundFile.Load( $"mount://2009scape/sounds/v2/{id}.vsnd" );
 		if ( !file.IsValid() ) return null;
 		var sound = Sound.PlayFile(file);
 		if ( sound.IsValid() )

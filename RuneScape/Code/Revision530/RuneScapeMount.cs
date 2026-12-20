@@ -57,7 +57,7 @@ public sealed class RuneScapeMount : BaseGameMount
 		CombatSounds = definitions.Values.SelectMany(n=>n.Audio).Where(id=>id>0).ToHashSet();
 		foreach ( var (name,coords) in WorldMap.Places )
 			if ( reader.Region($"m{coords.X>>6}_{coords.Y>>6}") >= 0 )
-				context.Add( ResourceType.Scene,$"maps/{name}.scene",new WorldMap(name,coords.X,coords.Y) );
+				context.Add( ResourceType.Scene,$"maps/{WorldMap.Title(name)}.scene",new WorldMap(name,coords.X,coords.Y) );
 		var sounds = new HashSet<int>();
 		int items = 0;
 		int props = 0, actors = 0, scenery = 0, weapons = 0, objectNpcs = 0;
@@ -65,6 +65,14 @@ public sealed class RuneScapeMount : BaseGameMount
 		{
 			bool visible = entry.Models.Any( m => models.ContainsKey( m ) && !Empty.Contains( m ) );
 			if ( visible ) context.Add( ResourceType.Model, entry.Model, new CacheModel( entry.Id, entry: entry ) );
+			if ( visible && entry.Item && entry.Id==1381 )
+			foreach ( var (title,maximum) in CombatSpellPrefab.All() )
+			{
+				var spell = new CombatSpellPrefab(title,$"mount://2009scape/{entry.Model}",maximum);
+				spell.Tags.Add("weapon");
+				context.Add(ResourceType.PrefabFile,$"entities/weapons/spells/{title.Replace(" ","_").ToLowerInvariant()}.prefab",spell);
+				weapons++;
+			}
 			if ( entry.Item && !entry.Weapon )
 			{
 				if ( visible ) items++;
@@ -75,7 +83,7 @@ public sealed class RuneScapeMount : BaseGameMount
 				Objects.Add( entry.Id,entry );
 				foreach ( int sound in entry.RandomSounds.Append(entry.Sound) )
 					if ( sound >= 0 && reader.Table(4).ContainsKey(sound) && sounds.Add(sound) )
-						context.Add( ResourceType.Sound,$"sounds/{sound}.vsnd",new CacheSound(sound) );
+						context.Add( ResourceType.Sound,$"sounds/v2/{sound}.vsnd",new CacheSound(sound) );
 			}
 			var entity = new CatalogPrefab( entry, visible );
 			entity.Tags.Add( entry.Weapon ? "weapon" : "item" );
@@ -85,7 +93,7 @@ public sealed class RuneScapeMount : BaseGameMount
 		foreach ( int id in models.Keys )
 		{
 			if ( Empty.Contains( id ) ) continue;
-			context.Add( ResourceType.Model, $"models/parts/{id / 100:D3}/{id}.vmdl", new CacheModel( id ) );
+			context.Add( ResourceType.Model, $"models/v2/parts/{id / 100:D3}/{id}.vmdl", new CacheModel( id ) );
 			props++;
 		}
 		foreach ( var definition in definitions.Values )
@@ -103,7 +111,7 @@ public sealed class RuneScapeMount : BaseGameMount
 			foreach ( int sound in definition.Audio )
 			{
 				if ( sound > 0 && reader.Table( 4 ).ContainsKey( sound ) && sounds.Add( sound ) )
-					context.Add( ResourceType.Sound, $"sounds/{sound}.vsnd", new CacheSound( sound ) );
+					context.Add( ResourceType.Sound, $"sounds/v2/{sound}.vsnd", new CacheSound( sound ) );
 			}
 			var prefab = new NpcPrefab( definition );
 			prefab.Tags.Add( "npc" );

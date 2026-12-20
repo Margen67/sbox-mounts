@@ -4,8 +4,7 @@ internal sealed partial class HdBatch
 {
 	readonly Dictionary<int,List<(int Material,int Start)>> repair = new();
 
-	// Count geometric edges across material and UV boundaries. Never feed
-	// added triangles into the physics mesh or bridge non-manifold junctions.
+	// Count geometric edges across material and UV boundaries.
 	void CloseEdges(int id,List<(int Material,int Start)> faces)
 	{
 		var edges = new Dictionary<(Vector3,Vector3),(int Material,HdVertex A,HdVertex B)>();
@@ -28,7 +27,7 @@ internal sealed partial class HdBatch
 			if ( normal.IsNearlyZero() ) return;
 			a.Normal = b.Normal = c.Normal = normal;
 			var list = Buffer(material);
-			faceSurfaces[(material,list.Count)] = byte.MaxValue;
+			faceSurfaces[(material,list.Count)] = SurfaceRules.Collides(id,material >= HdMaterial.BlendBase ? material-HdMaterial.BlendBase-1 : material) ? SurfaceRules.Model(id) : byte.MaxValue;
 			list.AddRange([a,b,c]);
 		}
 		var mode = SurfaceRules.Caps(id);

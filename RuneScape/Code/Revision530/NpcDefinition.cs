@@ -6,7 +6,7 @@ internal sealed class NpcDefinition( int id )
 {
 	public int Id => id;
 	public string Name = $"NPC {id}";
-	public string Model => $"models/npcs/{Id / 100:D2}/{Id}.vmdl";
+	public string Model => $"models/v2/npcs/{Id / 100:D2}/{Id}.vmdl";
 	public string Prefab => Id.ToString( "D4" );
 	public int[] Models = [];
 	public int[] Children = [];
