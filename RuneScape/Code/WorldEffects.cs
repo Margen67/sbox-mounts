@@ -34,6 +34,8 @@ public sealed class LightCycle : Component
 
 public sealed class AreaSound : Component
 {
+	[ConVar("rs.ambient_volume",ConVarFlags.Saved,Min=0,Max=1)]
+	public static float Volume { get; set; } = 0.85f;
 	internal CatalogEntry Source;
 	SoundHandle loop,random;
 	TimeUntil next;
@@ -46,7 +48,8 @@ public sealed class AreaSound : Component
 		if ( sound.IsValid() )
 		{
 			sound.Position = WorldPosition;
-			sound.Distance = distance;
+			sound.Distance = distance*2;
+			sound.Volume = Volume;
 		}
 		return sound;
 	}
@@ -66,6 +69,9 @@ public sealed class AreaSound : Component
 			if ( started && !random.IsValid() ) random = Play(Source.RandomSounds[Game.Random.Next(Source.RandomSounds.Length)],distance);
 			next = 0.02f*Game.Random.Next(Source.DelayMin,Math.Max(Source.DelayMin+1,Source.DelayMax));
 		}
+		float gain = Volume*Math.Clamp((distance-WorldPosition.Distance(Scene.Camera.WorldPosition))/(0.25f*distance),0,1);
+		if ( loop.IsValid() ) loop.Volume = gain;
+		if ( random.IsValid() ) random.Volume = gain;
 		started = true;
 	}
 

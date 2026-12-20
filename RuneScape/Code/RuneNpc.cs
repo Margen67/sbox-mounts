@@ -5,12 +5,15 @@ namespace RuneScape;
 
 public sealed class RuneNpc : BaseNpc, Component.IPressable
 {
-	[ConVar( "2009scape.scale", ConVarFlags.Saved, Min = 0.1f, Max = 5f, Help = "Scale for newly loaded 2009Scape meshes. Restart to refresh cached models." )]
+	[ConVar( "rs.scale", ConVarFlags.Saved, Min = 0.1f, Max = 5f, Help = "Scale for newly loaded 2009Scape meshes. Restart to refresh cached models." )]
 	public static float Size { get; set; } = 1.1f;
 	[Property] public Rigidbody Mover { get; set; }
 	[Property] public float AttackInterval { get; set; }
 	[Property] public int MaxHit { get; set; }
 	[Property] public int[] Audio { get; set; } = [];
+	[Property] public int DefinitionId { get; set; }
+	[Property] public bool Swimmer { get; set; }
+	RegionStream stream;
 	[Property] public bool Mobile { get; set; }
 	[Property] public bool Attackable { get; set; }
 	[Property] public bool Aggressive { get; set; }
@@ -52,13 +55,35 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 	bool dying;
 	PlayerController victim;
 	TimeUntil cooldown, impact, busy;
-	float deathTime;
+
 	string current;
 
 	protected override void OnStart()
 	{
 		base.OnStart();
 		home = WorldPosition;
+		stream = Scene.GetAllComponents<RegionStream>().FirstOrDefault();
+		if ( Swimmer && stream.IsValid() && !stream.WaterAt(home).HasValue )
+		{
+			// Some placements sit on a bank adjacent to the actual water overlay.
+			var nearest = home;
+			float distance = float.MaxValue;
+			for ( int x = -3; x <= 3; x++ )
+			for ( int y = -3; y <= 3; y++ )
+			{
+				var point = home+new Vector3(x,y,0)*WorldTerrain.TileSize;
+				if ( point.Distance(home) >= distance || !stream.WaterAt(point).HasValue ) continue;
+				nearest = point;
+				distance = point.Distance(home);
+			}
+			home = nearest;
+		}
+		if ( Swimmer && stream.IsValid() && stream.WaterAt(home) is float height )
+		{
+			Mover.Gravity = false;
+			WorldPosition = home = home.WithZ(height);
+		}
+		else Swimmer = false;
 		nextRoam = Game.Random.Next( 5,15 ) * 0.6f;
 		if ( !IsProxy ) Play( "idle" );
 	}
@@ -110,17 +135,23 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 
 	protected override bool BeginDeathSequence( Component.IDamageable.DeathEvent death )
 	{
-		if ( !Renderer.Sequence.SequenceNames.Contains( "death" ) )
-		{
-			Renderer.PlaybackRate = 0;
-			return false;
-		}
 		dying = true;
 		victim = null;
 		EndCurrentSchedule();
 		Movement?.Stop();
-		Play( "death" );
-		return true;
+		if ( Audio.Length > 2 && Audio[2] > 0 ) DeathSound();
+		Renderer.PlaybackRate = 0;
+		return false;
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void DeathSound()
+	{
+		if ( Application.IsHeadless ) return;
+		var file = SoundFile.Load($"mount://2009scape/sounds/{Audio[2]}.vsnd");
+		if ( !file.IsValid() ) return;
+		var sound = Sound.PlayFile(file);
+		if ( sound.IsValid() ) sound.Position = WorldPosition;
 	}
 
 	Vector3 home, destination;
@@ -145,10 +176,30 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 		var step = delta.Normal*Math.Min( tile/2,delta.Length );
 		var origin = WorldPosition + Vector3.Up*12;
 		var obstacle = Scene.Trace.Ray( origin,origin+step ).Radius( 4 ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags("trigger").Run();
-		var floor = Scene.Trace.Ray( origin+step,origin+step-Vector3.Up*32 ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags("trigger").Run();
-		if ( obstacle.Hit || !floor.Hit || floor.Normal.z < 0.6f ) { walking = false; return Vector3.Zero; }
+		if ( obstacle.Hit || !SafeStep(WorldPosition+step) ) { walking = false; return Vector3.Zero; }
 		WorldRotation = Rotation.LookAt( delta.Normal );
 		return delta.Normal * (tile/0.6f);
+	}
+
+	bool SafeStep( Vector3 pos )
+	{
+		float? water = stream.IsValid() ? stream.WaterAt(pos) : null;
+		if ( Swimmer ) return water.HasValue;
+		if ( stream.IsValid() && water.HasValue && pos.z <= water.Value+4 ) return false;
+		var hit = Scene.Trace.Ray(pos+Vector3.Up*14,pos-Vector3.Up*14)
+			.IgnoreGameObjectHierarchy(GameObject).WithoutTags("trigger","playercontroller","npc").Run();
+		return hit.Hit && hit.Normal.z > 0.65f && (!water.HasValue || hit.EndPosition.z > water.Value+1);
+	}
+
+	bool Reachable( Vector3 target )
+	{
+		if ( Math.Abs(target.z-WorldPosition.z) > 28 ) return false;
+		var delta = target-WorldPosition;
+		if ( !Mobile && delta.Length > Reach ) return false;
+		int steps = (int)Math.Ceiling(delta.Length/18);
+		for ( int i = 1; i < steps; i++ )
+			if ( !SafeStep(WorldPosition+delta*((float)i/steps)) ) return false;
+		return true;
 	}
 
 	bool Visible( PlayerController player )
@@ -162,20 +213,17 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 	protected override void OnFixedUpdate()
 	{
 		if ( IsProxy ) return;
-		if ( dying )
+		if ( dying ) return;
+		if ( Swimmer && stream.IsValid() && !PhysicsCarrier.IsValid() )
 		{
-			deathTime += Time.Delta;
-			if ( deathTime >= Renderer.Sequence.Duration )
-			{
-				Renderer.PlaybackRate = 0;
-				FinishDeath();
-			}
-			return;
+			if ( stream.WaterAt(WorldPosition) is float z ) WorldPosition = WorldPosition.WithZ(z);
+			else WorldPosition = home;
+			Mover.Velocity = Mover.Velocity.WithZ(0);
 		}
 
 		// Leave airborne and frozen bodies under physics control.
 		if ( !Mobile && !Attackable ) return;
-		if ( Mobile && (PhysicsCarrier.IsValid() || !Mover.MotionEnabled || IsAirborne) )
+		if ( Mobile && (PhysicsCarrier.IsValid() || !Mover.MotionEnabled || (!Swimmer && IsAirborne)) )
 		{
 			victim = null;
 			if ( current != "idle" && busy ) Play( "idle" );
@@ -189,12 +237,15 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 			{
 				var delta = (Leader.WorldPosition - WorldPosition).WithZ( 0 );
 				var player = Leader.GetComponent<PlayerController>();
-				if ( delta.Length > 85 && player.IsValid() && Visible( player ) )
+				if ( delta.Length > 85 && player.IsValid() && Visible( player ) && SafeStep(WorldPosition+delta.Normal*20) )
 				{
 					WorldRotation = Rotation.LookAt( delta.Normal );
 					Mover.Velocity = (delta.Normal * 85).WithZ( Mover.Velocity.z );
 				}
 			}
+			if ( Leader.IsValid() && !Mover.Velocity.WithZ(0).IsNearlyZero() &&
+				!SafeStep(WorldPosition+Mover.Velocity.WithZ(0).Normal*20) )
+				Mover.Velocity = Vector3.Up*Mover.Velocity.z;
 			if ( !Leader.IsValid() )
 			{
 				var desired = Wander();
@@ -225,7 +276,7 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 			{
 				if ( !Aggressive && player != attacker ) continue;
 				float d = WorldPosition.Distance( player.WorldPosition );
-				if ( !player.Active || d >= distance || !Visible( player ) ) continue;
+				if ( !player.Active || d >= distance || !Visible( player ) || (player != attacker && !Reachable(player.WorldPosition)) ) continue;
 				distance = d;
 				nearest = player;
 			}
@@ -236,7 +287,7 @@ public sealed class RuneNpc : BaseNpc, Component.IPressable
 				if ( !direction.IsNearlyZero() ) WorldRotation = Rotation.LookAt( direction );
 				if ( distance > Reach )
 				{
-					if ( Mobile )
+					if ( Mobile && SafeStep(WorldPosition+direction*20) )
 					{
 						velocity = direction * 85;
 						next = "walk";

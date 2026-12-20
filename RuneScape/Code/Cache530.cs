@@ -44,7 +44,7 @@ internal sealed class Buffer530( byte[] bytes, int offset = 0 )
 
 // One reader per resource load. Only retain the reference tables and split
 // archives needed while constructing that resource.
-internal sealed class Cache530( BaseFileSystem fs )
+internal sealed class Cache530( BaseFileSystem fs, bool music = false )
 {
 	const string Root = "mounts/RuneScape/Assets/2009scape/";
 	const string Prefix = Root + "cache/main_file_cache.";
@@ -58,14 +58,15 @@ internal sealed class Cache530( BaseFileSystem fs )
 
 	public byte[] Group( int index, int group, int[] key = null )
 	{
-		using var table = fs.OpenRead( Prefix + "idx" + index );
+		string prefix = music && fs.FileExists(Root+"music/main_file_cache.dat2") ? Root+"music/main_file_cache." : Prefix;
+		using var table = fs.OpenRead( prefix + "idx" + index );
 		var header = new byte[8];
 		table.Position = group * 6L;
 		table.ReadExactly( header, 0, 6 );
 		int Triple( int i ) => header[i] << 16 | header[i+1] << 8 | header[i+2];
 		int length = Triple( 0 ), sector = Triple( 3 );
 		if ( length < 5 ) throw new InvalidDataException( $"Missing group {index}/{group}" );
-		using var data = fs.OpenRead( Prefix + "dat2" );
+		using var data = fs.OpenRead( prefix + "dat2" );
 		var packed = new byte[length];
 		for ( int offset = 0; offset < length; offset += 512 )
 		{

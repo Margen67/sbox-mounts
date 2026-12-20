@@ -10,7 +10,7 @@ internal sealed class NpcDefinition( int id )
 	public string Prefab => Id.ToString( "D4" );
 	public int[] Models = [];
 	public int[] Children = [];
-	public Dictionary<int,int> Colors = new();
+	public Dictionary<int,int> Colors = new(), Textures = new();
 	public Dictionary<int,Vector3> Offsets = new();
 	public bool Attack, Aggressive, Mobile, ObjectNpc;
 	public bool GoblinRig => Bas == 86;
@@ -152,7 +152,7 @@ internal sealed class NpcDefinition( int id )
 				case 113: r.Skip( 4 ); break;
 				case 17: r.Skip( 8 ); break;
 				case 134: r.Skip( 9 ); break;
-				case 41: r.Skip( 4 * r.Byte() ); break;
+				case 41: for ( int i = r.Byte(); i > 0; i-- ) Textures[r.Short()] = r.Short(); break;
 				case 42: r.Skip( r.Byte() ); break;
 				case 60: r.Skip( 2 * r.Byte() ); break;
 				default: throw new InvalidDataException( $"NPC {id}: unknown opcode {op}" );

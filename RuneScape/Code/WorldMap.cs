@@ -1,26 +1,40 @@
 using Sandbox.Rendering;
 namespace RuneScape;
 
-internal sealed class WorldMap : SceneLoader<RuneScapeMount>
+internal sealed class WorldMap( string name,int tileX,int tileY ) : SceneLoader<RuneScapeMount>
 {
+	internal static readonly Dictionary<string,(int X,int Y)> Places = new(StringComparer.OrdinalIgnoreCase)
+	{
+		["Lumbridge"] = (3232,3232), ["Varrock"] = (3210,3424), ["Falador"] = (2964,3378),
+		["Draynor"] = (3093,3244), ["AlKharid"] = (3293,3174), ["Edgeville"] = (3093,3493),
+		["Camelot"] = (2757,3477), ["Ardougne"] = (2662,3305), ["Yanille"] = (2605,3093)
+	};
+
 	protected override void BuildScene()
 	{
 		var root = new GameObject( true,"2009Scape" );
-		root.AddComponent<RegionStream>();
-		var start = RegionData.Read( Host.Reader(),50,50,Host.RegionKeys );
-		var spawn = new GameObject( root,true,"Lumbridge" );
-		spawn.LocalPosition = WorldTerrain.Local(0.5f,0.5f,start.Tiles[0,32,32].Height) + Vector3.Up*8;
+		var stream = root.AddComponent<RegionStream>();
+		stream.StartX = tileX>>6;
+		stream.StartY = tileY>>6;
+		var start = RegionData.Read( Host.Maps,tileX>>6,tileY>>6,Host.RegionKeys );
+		stream.Seed(start);
+		var spawn = new GameObject( root,true,name );
+		spawn.LocalPosition = WorldTerrain.Local(tileX-3231.5f,tileY-3231.5f,start.Tiles[0,tileX&63,tileY&63].Height) + Vector3.Up*8;
 		spawn.AddComponent<SpawnPoint>();
 	}
 }
 
-public sealed class RegionStream : Component
+public sealed partial class RegionStream : Component
 {
 	RuneScapeMount mount;
 	Cache530 reader;
 	readonly Dictionary<(int,int),RegionData> regions = new();
 	readonly Dictionary<(int,int),GameObject> loaded = new();
-	readonly Dictionary<(int,int),HdBatch> parts = new();
+	[Property] public int StartX { get; set; } = 50;
+	[Property] public int StartY { get; set; } = 50;
+	readonly Dictionary<(int,int),Task<RegionData>> reading = new();
+	readonly Dictionary<(int,int),Task<Prepared>> building = new();
+	readonly Dictionary<(int,int),List<(Vector3 Position,string Label)>> labels = new();
 	readonly HashSet<(int,int)> wanted = new();
 	readonly Dictionary<Placement,GameObject> actors = new();
 	readonly Queue<(GameObject Parent,Placement Spawn,Vector3 Position)> pending = new();
@@ -32,11 +46,14 @@ public sealed class RegionStream : Component
 	Material horizon;
 	TimeUntil refresh;
 
+	internal void Seed( RegionData start ) => regions[(StartX,StartY)] = start;
+
 	protected override void OnStart()
 	{
 		mount = Sandbox.Mounting.Directory.Get( "2009scape" ) as RuneScapeMount;
 		if ( mount == null || !mount.IsMounted ) { Enabled = false; return; }
-		reader = mount.Reader();
+		reader = mount.Maps;
+		GameObject.AddComponent<RegionMusic>().Initialize(mount);
 		var lighting = new GameObject( GameObject,true,"RT4 environment" );
 		sun = lighting.AddComponent<DirectionalLight>();
 		sun.Shadows = true;
@@ -47,10 +64,10 @@ public sealed class RegionStream : Component
 		horizon = Material.Create( "2009scape/horizon.vmat","shaders/2009scape/sky.shader" );
 		sky.SkyMaterial = horizon;
 		UpdateRegions();
-		Load(50,50);
+		Pump();
 	}
 
-	static (int,int) Region( Vector3 position ) =>
+	internal static (int,int) Region( Vector3 position ) =>
 		((int)MathF.Floor((3232+position.y/WorldTerrain.TileSize)/64),
 		 (int)MathF.Floor((3232-position.x/WorldTerrain.TileSize)/64));
 
@@ -59,7 +76,7 @@ public sealed class RegionStream : Component
 		refresh = 0.25f;
 		wanted.Clear();
 		var focus = Scene.Camera.IsValid() ? Scene.Camera.WorldPosition : WorldPosition;
-		var center = Region(focus);
+		var center = environment == null ? (StartX,StartY) : Region(focus);
 		void Include( (int x,int y) key )
 		{
 			wanted.Add(key);
@@ -67,6 +84,7 @@ public sealed class RegionStream : Component
 			for ( int y = key.y-1; y <= key.y+1; y++ ) wanted.Add((x,y));
 		}
 		Include(center);
+		foreach ( var dest in travel.Values ) Include((dest.X>>6,dest.Y>>6));
 		if ( Networking.IsHost )
 			foreach ( var player in Scene.GetAllComponents<PlayerController>() )
 				if ( player.Active ) Include(Region(player.WorldPosition));
@@ -74,6 +92,7 @@ public sealed class RegionStream : Component
 		{
 			loaded[key]?.Destroy();
 			loaded.Remove(key);
+			labels.Remove(key);
 		}
 		foreach ( var key in regions.Keys.Where( k => !wanted.Any( w => Math.Abs(k.Item1-w.Item1)<=1 && Math.Abs(k.Item2-w.Item2)<=1 ) ).ToArray() )
 			regions.Remove(key);
@@ -84,7 +103,7 @@ public sealed class RegionStream : Component
 			if ( actor.IsValid() ) actor.Destroy();
 			actors.Remove(spawn);
 		}
-		if ( environment != center && Data(center.Item1,center.Item2) is { } data )
+		if ( environment != center && regions.GetValueOrDefault(center) is { } data )
 		{
 			environment = center;
 			var tint = Rgb(data.Sun);
@@ -111,12 +130,9 @@ public sealed class RegionStream : Component
 	{
 		if ( reader == null ) return;
 		if ( refresh ) UpdateRegions();
-		foreach ( var (x,y) in wanted )
-		{
-			if ( loaded.ContainsKey((x,y)) ) continue;
-			Load(x,y);
-			break;
-		}
+		Pump();
+		UpdateTravel();
+		DrawLabels();
 		for ( int i = 0; i < 3 && pending.Count != 0; i++ )
 		{
 			var (parent,spawn,position) = pending.Dequeue();
@@ -124,6 +140,9 @@ public sealed class RegionStream : Component
 			string path = npc.ObjectNpc ? $"entities/object_npcs/{spawn.Id}" : $"entities/npcs/{npc.Prefab}";
 			string prefab = $"mount://2009scape/{path}.prefab";
 			if ( mount.GetByPath(prefab) == null || PrefabFile.Load(prefab) == null ) continue;
+			var groundHit = Scene.Trace.Ray(position+Vector3.Up*12,position-Vector3.Up*16).WithTag("rs_ground").Run();
+			if ( groundHit.Hit ) position = groundHit.EndPosition;
+			else if ( npc.Name is not ("Duck" or "Duckling" or "Drake" or "Swan") ) continue;
 			var actor = GameObject.Clone( prefab,new CloneConfig(new Transform(position)) );
 			if ( !actor.IsValid() ) continue;
 			int facing = spawn.Facing;
@@ -142,32 +161,63 @@ public sealed class RegionStream : Component
 		}
 	}
 
-	RegionData Data( int x,int y )
+	sealed class Prepared
 	{
-		if ( regions.TryGetValue((x,y),out var data) ) return data;
-		try { return regions[(x,y)] = RegionData.Read(reader,x,y,mount.RegionKeys); }
-		catch ( Exception e )
+		public readonly HdBatch Ground = new(), Scenery = new(), Decor = new();
+		public readonly List<(Vector3 Position,string Label)> Labels = new();
+		public readonly List<(CatalogEntry Entry,Vector3 Origin)> Sounds = new();
+		public readonly List<(CatalogEntry Entry,Vector3 Origin,Rotation Rotation,HdBatch Mesh,bool Solid)> Dynamic = new();
+	}
+
+	void Pump()
+	{
+		foreach ( var (key,task) in reading.ToArray() )
 		{
-			Log.Warning( $"Region {x},{y}: {e.Message}" );
-			return regions[(x,y)] = null;
+			if ( !task.IsCompleted ) continue;
+			reading.Remove(key);
+			if ( task.IsFaulted ) Log.Warning($"Region {key}: {task.Exception.GetBaseException().Message}");
+			regions[key] = task.IsCompletedSuccessfully ? task.Result : null;
+		}
+		foreach ( var (key,task) in building.ToArray() )
+		{
+			if ( !task.IsCompleted ) continue;
+			building.Remove(key);
+			if ( !wanted.Contains(key) ) continue;
+			if ( task.IsFaulted ) Log.Warning($"Mesh {key}: {task.Exception.GetBaseException().Message}");
+			if ( task.IsCompletedSuccessfully ) Load(key.Item1,key.Item2,task.Result);
+			else loaded[key] = null;
+			break;
+		}
+		foreach ( var (x,y) in wanted )
+		{
+			if ( loaded.ContainsKey((x,y)) || building.ContainsKey((x,y)) ) continue;
+			bool ready = true;
+			for ( int a = x-1; a <= x+1; a++ )
+			for ( int b = y-1; b <= y+1; b++ )
+			{
+				var key = (a,b);
+				if ( regions.ContainsKey(key) ) continue;
+				ready = false;
+				if ( reading.Count < 4 && !reading.ContainsKey(key) )
+					reading[key] = GameTask.RunInThreadAsync( () => RegionData.Read(reader,key.a,key.b,mount.RegionKeys) );
+			}
+			if ( !ready || building.Count >= 3 ) continue;
+			if ( regions[(x,y)] == null ) { loaded[(x,y)] = null; continue; }
+			var snapshot = new Dictionary<(int,int),RegionData>(regions);
+			building[(x,y)] = GameTask.RunInThreadAsync( () => Prepare(x,y,snapshot) );
 		}
 	}
 
-	void Load( int x,int y )
+	Prepared Prepare( int x,int y,Dictionary<(int,int),RegionData> snapshot )
 	{
-		var area = Data(x,y);
-		if ( area == null ) { loaded[(x,y)] = null; return; }
-		for ( int a = x-1; a <= x+1; a++ )
-		for ( int b = y-1; b <= y+1; b++ ) Data(a,b);
-		var root = new GameObject( GameObject,true,$"Region {x} {y}" );
-		root.LocalPosition = WorldTerrain.Origin(x,y);
-		loaded[(x,y)] = root;
-		var terrain = new WorldTerrain(mount,regions,x,y);
-		var ground = new HdBatch();
-		for ( int plane = area.Bed == null ? 0 : -1; plane < 4; plane++ ) terrain.Ground(ground,plane);
-		Build(root,ground,"Ground",true);
-		var scenery = new HdBatch();
-		var decor = new HdBatch();
+		var reader = mount.Reader();
+		var parts = new Dictionary<(int,int),HdBatch>();
+		var area = snapshot[(x,y)];
+		var terrain = new WorldTerrain(mount,snapshot,x,y);
+		var result = new Prepared();
+		for ( int plane = area.Bed == null ? 0 : -1; plane < 4; plane++ ) terrain.Ground(result.Ground,plane);
+		var scenery = result.Scenery;
+		var decor = result.Decor;
 		foreach ( var loc in area.Locations )
 		{
 			if ( !mount.Objects.TryGetValue(loc.Id,out var obj) || loc.Plane >= 4 ) continue;
@@ -179,12 +229,12 @@ public sealed class RegionStream : Component
 			float h = terrain.Height(u,v,loc.Plane);
 			var origin = WorldTerrain.Local(u,v,h);
 			if ( obj.Sound >= 0 || obj.RandomSounds.Length > 0 )
-			{
-				var sound = new GameObject(root,true,"Area sound");
-				sound.LocalPosition = origin;
-				sound.AddComponent<AreaSound>().Source = obj;
-			}
+				result.Sounds.Add((obj,origin));
 			if ( model < 0 && obj.Models.Length == 0 ) continue;
+			bool animate = obj.Animation is >= 0 and < 65535 && obj.Models.Length > 0 && (model < 0 || obj.Models[0] == model);
+			bool interact = IsDoor(obj) || Portals.ContainsKey(obj.Id);
+			string ids = model >= 0 ? model.ToString() : string.Join(",",obj.Models);
+			result.Labels.Add((origin,$"O {obj.Id} M {ids}"));
 			if ( !parts.TryGetValue((obj.Id,model),out var mesh) )
 			{
 				var part = model < 0 ? obj : new CatalogEntry(obj.Id) { Models = [model], Colors = obj.Colors, Textures = obj.Textures,
@@ -203,13 +253,66 @@ public sealed class RegionStream : Component
 			void Place( int angle, bool mirror )
 			{
 				var rot = Rotation.FromYaw(-90*angle-(loc.Shape is 6 or 7 or 8 or 11 ? 45 : 0));
-				(obj.Shadow ? scenery : decor).Place(mesh,origin,rot,solid,mirror,obj.Contour ? Contour : null);
+				if ( (animate || interact) && !mirror )
+				{
+					var local = new HdBatch();
+					local.Place(mesh,Vector3.Zero,Rotation.Identity,solid || interact,false,null,SurfaceFor(obj));
+					result.Dynamic.Add((obj,origin,rot,local,solid || interact));
+				}
+				else (obj.Shadow ? scenery : decor).Place(mesh,origin,rot,solid,mirror,obj.Contour ? Contour : null,SurfaceFor(obj));
 			}
 			Place(loc.Angle+(loc.Shape == 7 ? 2 : 0),loc.Shape==2);
 			if ( loc.Shape is 2 or 8 ) Place(loc.Angle+(loc.Shape==2 ? 1 : 2),false);
 		}
-		Build(root,scenery,"Scenery",true);
-		Build(root,decor,"Non-shadow scenery",false);
+		var textureIds = result.Ground.TextureIds().Concat(scenery.TextureIds()).Concat(decor.TextureIds())
+			.Concat(result.Dynamic.SelectMany(item => item.Mesh.TextureIds()));
+		mount.Materials.Prepare(reader,textureIds);
+		return result;
+	}
+
+	void Load( int x,int y,Prepared data )
+	{
+		var area = regions[(x,y)];
+		var terrain = new WorldTerrain(mount,regions,x,y);
+		var root = new GameObject( GameObject,true,$"Region {x} {y}" );
+		root.LocalPosition = WorldTerrain.Origin(x,y);
+		labels[(x,y)] = data.Labels;
+		Build(root,data.Ground,"Ground",true);
+		Build(root,data.Scenery,"Scenery",true);
+		Build(root,data.Decor,"Non-shadow scenery",false);
+		AddWater(root,area);
+		foreach ( var (obj,origin) in data.Sounds )
+		{
+			var sound = new GameObject(root,true,"Area sound");
+			sound.LocalPosition = origin;
+			sound.AddComponent<AreaSound>().Source = obj;
+		}
+		foreach ( var (obj,origin,rotation,mesh,solid) in data.Dynamic )
+		{
+			var go = new GameObject(root,true,obj.Title);
+			go.LocalPosition = origin;
+			go.LocalRotation = rotation;
+			bool animated = obj.Animation is >= 0 and < 65535 && obj.Models.Length > 0;
+			string path = $"mount://2009scape/{obj.Model}";
+			var model = animated && mount.GetByPath(path) != null ? Model.Load(path) : null;
+			if ( model.IsValid() && !model.IsError )
+			{
+				var renderer = go.AddComponent<SkinnedModelRenderer>();
+				renderer.Model = model;
+				renderer.UseAnimGraph = false;
+				renderer.Sequence.Name = "idle";
+				renderer.Sequence.Looping = true;
+				if ( solid && mesh.Indices.Count > 0 )
+				{
+					var builder = Model.Builder.WithName(obj.Title);
+					mesh.AddCollision(builder);
+					go.AddComponent<ModelCollider>().Model = builder.Create();
+				}
+			}
+			else Build(go,mesh,obj.Title,obj.Shadow,attach:true);
+			if ( IsDoor(obj) || Portals.ContainsKey(obj.Id) ) go.AddComponent<WorldAction>().Setup(obj.Id,mesh.Points);
+		}
+		loaded[(x,y)] = root;
 		foreach ( var light in area.Lights )
 		{
 			if ( light.Plane >= 4 || light.X >= 8192 || light.Y >= 8192 ) continue;
@@ -232,12 +335,13 @@ public sealed class RegionStream : Component
 		}
 	}
 
-	void Build( GameObject parent,HdBatch batch,string name,bool shadow )
+	void Build( GameObject parent,HdBatch batch,string name,bool shadow,bool attach = false )
 	{
 		var builder = Model.Builder.WithName( $"{parent.Name} {name}" );
 		if ( !batch.Build(builder,mount.Materials) ) return;
 		var model = builder.Create();
-		var go = new GameObject(parent,true,name);
+		var go = attach ? parent : new GameObject(parent,true,name);
+		if ( name == "Ground" ) go.Tags.Add("rs_ground");
 		var renderer = go.AddComponent<ModelRenderer>();
 		renderer.Model = model;
 		renderer.RenderType = shadow ? ModelRenderer.ShadowRenderType.On : ModelRenderer.ShadowRenderType.Off;

@@ -26,7 +26,7 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 		if ( rig.Faces.Count == 0 ) return null;
 		var model = Model.Builder.WithName( Path );
 		var bounds = BBox.FromPoints( rig.Positions );
-		if ( npc == null || npc.ObjectNpc )
+		if ( rig.Clips == null )
 		{
 			MakeMesh( rig, Host.Floors ).Build( model, Host.Materials, bounds );
 			var half = bounds.Size * 0.5f;
@@ -35,7 +35,9 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 			return model.Create();
 		}
 
-		model.WithSurface( "flesh" );
+		bool actor = npc != null && !npc.ObjectNpc;
+		if ( actor ) model.WithSurface( "flesh" );
+		else if ( npc != null ) model.AddCollisionBox(bounds.Size*0.5f,bounds.Center,Rotation.Identity);
 		int count = rig.Parts.Count;
 		var flesh = GameResource.Load<Surface>( "surfaces/flesh.surface" );
 		var hitboxes = model.AddHitboxSet();
@@ -64,7 +66,7 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 			}
 			string name = $"part{i}";
 			bones[i] = new ModelBuilder.Bone( name, p < 0 ? null : bones[p].Name, bind[i].Position, Rotation.Identity ) { Bounds = boneBounds[i] };
-			if ( i >= rig.Bodies ) continue;
+			if ( !actor || i >= rig.Bodies ) continue;
 			hitboxes.AddBox( $"hit_{name}", name, new BBox( center - half, center + half ) ).WithSurface( "flesh" );
 			var body = model.AddBody( i < 2 ? 5f : 1.5f, flesh, name ).SetBindPose( bind[i] ).SetDamping( 0.1f, 0.6f );
 			body.AddBox( half, new Transform( center ) );
@@ -106,7 +108,7 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 			}
 			catch ( InvalidDataException e )
 			{
-				Log.Warning( $"NPC {npc.Id}, sequence {sequence}: {e.Message}" );
+				Log.Warning( $"Model {id}, sequence {sequence}: {e.Message}" );
 			}
 		}
 		if ( !hasIdle )
@@ -149,7 +151,9 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 			int texture = rig.Textures[i];
 			if ( floors.Flipped.Contains(texture) ) continue;
 			int alpha = rig.Alpha[i];
-			var target = batch.Buffer( alpha > 0 ? HdMaterial.BlendBase+texture+1 : texture );
+			int material = alpha > 0 ? HdMaterial.BlendBase+texture+1 : texture;
+			var target = batch.Buffer(material);
+			batch.Mark(material,target.Count,rig.SourceModels[i]);
 			var tint = Tint( color );
 			if ( texture >= 0 )
 			{
@@ -176,12 +180,14 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 				var point = positions[k];
 				var local = point-positions[u];
 				Vector2 uv = default;
-				if ( texture >= 0 && length > 0 )
+				if ( rig.Projected.TryGetValue(i,out var coords) ) uv = coords[j];
+				else if ( texture >= 0 && length > 0 )
 					uv = new Vector2( Vector3.Dot(Vector3.Cross(local,side),cross)/length,
 						1-Vector3.Dot(Vector3.Cross(edge,local),cross)/length );
 				target.Add( new HdVertex(point,normal,uv,tint,skin[k]) );
 			}
 		}
+		batch.Stitch();
 		return batch;
 	}
 

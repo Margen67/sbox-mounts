@@ -101,9 +101,9 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 			bool hasOverlay = mount.Floors.Over.TryGetValue(tile.Overlay,out var top);
 			if ( (!hasOverlay || tile.Shape != 0) && mount.Floors.Under.TryGetValue(tile.Underlay,out var bottom) )
 			{
-				// RT4 buildGlPlainTiles draws the lowest texture key first.
-				// Each subsequent layer fades toward corners with a lower key.
-				var a = bottom;
+				// Blend the four floor samples in one opaque pass so transparent
+				// overlay order cannot expose square patches at path edges.
+				var a = CornerFloor(x,y,p) ?? bottom;
 				var b = CornerFloor(x+1,y,p) ?? a;
 				var c = CornerFloor(x,y+1,p) ?? a;
 				var d = CornerFloor(x+1,y+1,p) ?? a;
@@ -113,21 +113,17 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 					Polygon(a,outline,true);
 				else
 				{
-					bool first = true;
-					foreach ( var floor in new[] { a,b,c,d }.OrderBy(Key).DistinctBy(Key) )
-					{
-						Polygon(floor,outline,true,!first,keys);
-						first = false;
-					}
+					var layers = new[] { Key(a),Key(b),Key(c),Key(d) }.Distinct().OrderBy(k => k).ToArray();
+					Polygon(a,outline,true,layers,keys);
 				}
 			}
 			if ( hasOverlay && (top.Rgb != 0xff00ff || top.Texture >= 0) ) Polygon( top,Underlay[tile.Shape],false );
 
-			void Polygon( Floors.Layer layer,int[] shape,bool blend,bool secondary = false,(int SW,int SE,int NW,int NE) keys = default )
+			void Polygon( Floors.Layer layer,int[] shape,bool blend,int[] layers = null,(int SW,int SE,int NW,int NE) keys = default )
 			{
 				bool water = mount.Floors.Effects.GetValueOrDefault(layer.Texture) == 4;
-				var list = batch.Buffer(secondary ? HdMaterial.BlendBase+layer.Texture+1 : layer.Texture);
-				var edge = !secondary && blend && hasOverlay && top.Blend && top.Rgb != 0xff00ff && mount.Floors.Effects.GetValueOrDefault(top.Texture) != 4
+				var list = layers == null ? batch.Buffer(layer.Texture) : batch.Ground(layers);
+				var edge = blend && hasOverlay && top.Blend && top.Rgb != 0xff00ff && mount.Floors.Effects.GetValueOrDefault(top.Texture) != 4
 					? Underlay[tile.Shape] : null;
 				HdVertex Vertex( int k )
 				{
@@ -137,28 +133,36 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 					bool shore = p < 0 && blend && hasOverlay && (ShoreMask[tile.Shape] & (1 << (k/2))) != 0;
 					float h = Height(u,v,shore ? 0 : p);
 					var normal = new Vector3( Height(u,v+1,p)-Height(u,v-1,p), Height(u-1,v,p)-Height(u+1,v,p),256 ).Normal;
-					var tint = mount.Floors.Modulate( layer.Texture,blend ? Blend(x+(a>>7),y+(b>>7),p) : Linear(layer.Rgb) );
+					var tint = mount.Floors.Modulate( layer.Texture,blend ? Vector3.Lerp(
+						Vector3.Lerp(Blend(x,y,p),Blend(x+1,y,p),a/128f),
+						Vector3.Lerp(Blend(x,y+1,p),Blend(x+1,y+1,p),a/128f),b/128f) : Linear(layer.Rgb) );
 					float opacity = 1;
-					if ( secondary )
+					Vector4 weights = default;
+					if ( layers != null )
 					{
-						int key = Key(layer);
-						float south = (keys.SW >= key ? 128-a : 0)+(keys.SE >= key ? a : 0);
-						float north = (keys.NW >= key ? 128-a : 0)+(keys.NE >= key ? a : 0);
-						opacity = (south*(128-b)+north*b)/16384f;
+						float Weight( int index )
+						{
+							if ( index >= layers.Length ) return 0;
+							int key = layers[index];
+							float south = (keys.SW == key ? 128-a : 0)+(keys.SE == key ? a : 0);
+							float north = (keys.NW == key ? 128-a : 0)+(keys.NE == key ? a : 0);
+							return (south*(128-b)+north*b)/16384f;
+						}
+						weights = new(Weight(0),Weight(1),Weight(2),Weight(3));
 					}
-					else if ( water )
+					if ( water )
 					{
 						tint = Linear(layer.WaterColor);
 						float depth = h-Height(u,v,-1);
 						opacity = regions[(rx,ry)].Bed == null ? 1 : Math.Clamp(depth/Math.Max(1,layer.Opacity*8),0,1);
 					}
-					return new HdVertex(Local(u,v,h),normal,new Vector2(rx*64+u,ry*64+v)*(water ? 0.125f : 128f/Math.Max(1,layer.Scale)),
-						new Vector4(tint.x,tint.y,tint.z,opacity));
+					return new HdVertex(Local(u,v,h),normal,new Vector2(rx*64+u,ry*64+v)*(layers != null ? 1 : water ? 0.125f : 128f/Math.Max(1,layer.Scale)),
+						new Vector4(tint.x,tint.y,tint.z,opacity)) { Mix = weights };
 				}
 				// A neighboring blendable overlay can cover a shared edge even if
 				// this tile has no overlay. Collect actual transformed corners.
 				Dictionary<int,int> adjacent = null;
-				if ( !secondary && blend && p >= 0 && !hasOverlay )
+				if ( blend && p >= 0 && !hasOverlay )
 				{
 					for ( int i = -1; i <= 1; i++ )
 					for ( int j = -1; j <= 1; j++ )
@@ -198,7 +202,7 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 							for ( int j = 0; j < edge.Length; j += 2 )
 								if ( edge[j] == shape[index] && edge[j+1] == shape[index+1] ) shared = true;
 							vertex.Surface = new Vector4(rgb.x,rgb.y,rgb.z,shared ? 1 : 0);
-							vertex.UV *= (float)layer.Scale/Math.Max(1,top.Scale);
+							vertex.UV *= (layers == null ? (float)layer.Scale : 128f)/Math.Max(1,top.Scale);
 							fade.Add(vertex);
 						}
 						Edge(first,0); Edge(prev,k-2); Edge(next,k);
@@ -211,14 +215,17 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 						var fade = batch.Buffer(HdMaterial.BlendBase+neighbor.Texture+1);
 						void Corner( HdVertex vertex,int index )
 						{
-							int bit = 1 << ((shape[index]+shape[index+1]*2)>>7);
+							int dx = shape[index], dy = shape[index+1];
+							for ( int turn = 0; turn < tile.Rotation; turn++ ) (dx,dy) = (dy,128-dx);
+							int bit = 1 << ((dx+dy*2)>>7);
 							vertex.Surface = new Vector4(tint.x,tint.y,tint.z,(mask&bit)!=0 ? 1 : 0);
-							vertex.UV *= (float)layer.Scale/Math.Max(1,neighbor.Scale);
+							vertex.UV *= (layers == null ? (float)layer.Scale : 128f)/Math.Max(1,neighbor.Scale);
 							fade.Add(vertex);
 						}
 						Corner(first,0); Corner(prev,k-2); Corner(next,k);
 					}
-					if ( !secondary && !water ) batch.Collision(first.Position,prev.Position,next.Position);
+					if ( !water ) batch.Collision(first.Position,prev.Position,next.Position,
+						SurfaceRules.Floor(layer.Texture));
 					prev = next;
 				}
 			}

@@ -7,12 +7,15 @@ public sealed class RuneScapeMount : BaseGameMount
 {
 	BaseFileSystem steam;
 	internal HdMaterial Materials;
+	// Index 5 and its name lookup are initialized once during mount. Region
+	// workers only read these tables and open independent streams per group.
+	internal Cache530 Maps;
 	internal Floors Floors;
 	internal readonly Dictionary<int,CatalogEntry> Objects = new();
 	internal readonly Dictionary<(int,int),List<Placement>> Spawns = new();
 	internal Dictionary<int,NpcDefinition> Npcs;
 	internal Dictionary<int,int[]> RegionKeys;
-	internal Cache530 Reader() => new( steam );
+	internal Cache530 Reader( bool music = false ) => new( steam,music );
 
 	public override string Ident => "2009scape";
 	public override string Title => "2009Scape";
@@ -30,7 +33,7 @@ public sealed class RuneScapeMount : BaseGameMount
 	protected override Task Mount( MountContext context )
 	{
 		if ( !IsInstalled ) return Task.CompletedTask;
-		var reader = Reader();
+		var reader = Maps = Reader();
 		var models = reader.Table( 7 );
 		Objects.Clear();
 		Spawns.Clear();
@@ -38,7 +41,9 @@ public sealed class RuneScapeMount : BaseGameMount
 		Materials = new HdMaterial( reader,Floors );
 		RegionKeys = RegionData.Keys( reader );
 		var definitions = Npcs = NpcDefinition.Load( reader,Spawns );
-		context.Add( ResourceType.Scene,"maps/50_50.scene",new WorldMap() );
+		foreach ( var (name,coords) in WorldMap.Places )
+			if ( reader.Region($"m{coords.X>>6}_{coords.Y>>6}") >= 0 )
+				context.Add( ResourceType.Scene,$"maps/{name}.scene",new WorldMap(name,coords.X,coords.Y) );
 		var sounds = new HashSet<int>();
 		int items = 0;
 		int props = 0, actors = 0, scenery = 0, weapons = 0, objectNpcs = 0;
@@ -157,6 +162,7 @@ internal sealed class NpcPrefab( NpcDefinition definition ) : ResourceLoader<Run
 			navigation.RunSpeed = 85;
 			var npc = root.AddComponent<RuneNpc>();
 			npc.DisplayName = title;
+			npc.DefinitionId = definition.Id;
 			npc.Health = npc.MaxHealth = definition.Hp;
 			npc.Faction = !definition.Attack ? Factions.Ally : definition.Aggressive ? Factions.Enemy : Factions.Citizen;
 			npc.AttackInterval = definition.AttackTicks * 0.6f;
@@ -165,6 +171,7 @@ internal sealed class NpcPrefab( NpcDefinition definition ) : ResourceLoader<Run
 			npc.Attackable = definition.Attack;
 			npc.Aggressive = definition.Attack && definition.Aggressive;
 			npc.Mobile = definition.Mobile;
+			npc.Swimmer = definition.Name is "Duck" or "Duckling" or "Drake" or "Swan";
 			npc.Reach = 30 + radius;
 			if ( !definition.Mobile ) mover.MotionEnabled = false;
 			npc.EyeHeight = height * 0.83f;
