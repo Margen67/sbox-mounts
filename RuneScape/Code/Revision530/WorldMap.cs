@@ -5,10 +5,28 @@ internal sealed class WorldMap( string name,int tileX,int tileY ) : SceneLoader<
 {
 	internal static readonly Dictionary<string,(int X,int Y)> Places = new(StringComparer.OrdinalIgnoreCase)
 	{
-		["Lumbridge"] = (3232,3232), ["Varrock"] = (3210,3424), ["Falador"] = (2964,3378),
-		["Draynor"] = (3093,3244), ["AlKharid"] = (3293,3174), ["Edgeville"] = (3093,3493),
-		["Camelot"] = (2757,3477), ["Ardougne"] = (2662,3305), ["Yanille"] = (2605,3093)
+		// ModernListeners, TeleotherSpells and worldprops/default.conf.
+		["Lumbridge"] = (3221,3219), ["LumbridgeHome"] = (3222,3218), ["TeleotherLumbridge"] = (3222,3217),
+		["Varrock"] = (3213,3424), ["GrandExchange"] = (3165,3472), ["Falador"] = (2965,3378),
+		["Camelot"] = (2758,3478), ["SeersVillage"] = (2725,3485), ["Ardougne"] = (2662,3307),
+		["Watchtower"] = (2549,3112), ["Trollheim"] = (2891,3678), ["ApeAtoll"] = (2795,2798),
+		// AncientTeleportPlugin.
+		["Edgeville"] = (3087,3495), ["Paddewwa"] = (3098,9882), ["Senntisten"] = (3320,3338),
+		["Kharyrll"] = (3493,3472), ["Lassar"] = (3003,3470), ["Dareeyak"] = (2966,3696),
+		["Carrallangar"] = (3217,3676), ["Annakarl"] = (3287,3883), ["Ghorrock"] = (2972,3873),
+		// LunarListeners. Group spells share the solo destinations.
+		["LunarHome"] = (2100,3914), ["Moonclan"] = (2111,3916), ["Ourania"] = (2469,3247),
+		["Waterbirth"] = (2527,3739), ["BarbarianOutpost"] = (2544,3572), ["PortKhazard"] = (2656,3157),
+		["FishingGuild"] = (2611,3393), ["Catherby"] = (2804,3433), ["IcePlateau"] = (2972,3873),
+		// HouseLocation exterior portals and EnchantedJewellery glory locations.
+		["Rimmington"] = (2953,3224), ["Taverley"] = (2893,3465), ["Pollnivneach"] = (3340,3003),
+		["Rellekka"] = (2670,3631), ["Brimhaven"] = (2757,3178), ["Yanille"] = (2544,3096),
+		["Draynor"] = (3104,3249), ["AlKharid"] = (3292,3175), ["Karamja"] = (2919,3175)
 	};
+
+	internal static int Plane( string place ) => place.Equals("ApeAtoll",StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+
+	protected override Texture GetThumbnail() => Host.Atlas.Preview(tileX,tileY);
 
 	protected override void BuildScene()
 	{
@@ -19,7 +37,7 @@ internal sealed class WorldMap( string name,int tileX,int tileY ) : SceneLoader<
 		var start = RegionData.Read( Host.Maps,tileX>>6,tileY>>6,Host.RegionKeys );
 		stream.Seed(start);
 		var spawn = new GameObject( root,true,name );
-		spawn.LocalPosition = WorldTerrain.Local(tileX-3231.5f,tileY-3231.5f,start.Tiles[0,tileX&63,tileY&63].Height) + Vector3.Up*8;
+		spawn.LocalPosition = WorldTerrain.Local(tileX-3231.5f,tileY-3231.5f,start.Tiles[Plane(name),tileX&63,tileY&63].Height) + Vector3.Up*8;
 		spawn.AddComponent<SpawnPoint>();
 	}
 }
@@ -34,7 +52,15 @@ public sealed partial class RegionStream : Component
 	[Property] public int StartY { get; set; } = 50;
 	readonly Dictionary<(int,int),Task<RegionData>> reading = new();
 	readonly Dictionary<(int,int),Task<Prepared>> building = new();
-	readonly Dictionary<(int,int),List<(Vector3 Position,string Label)>> labels = new();
+	readonly Dictionary<(int,int),List<(Vector3 Position,CatalogEntry Entry,string Models,int[] Textures,(int X,int Y,int Plane) Tile)>> labels = new();
+	readonly Dictionary<GameObject,((int,int) Key,int[] Ends,int[] Labels)> picks = new();
+
+	void Forget((int,int) key)
+	{
+		labels.Remove(key);
+		foreach ( var go in picks.Where(pair=>pair.Value.Key==key).Select(pair=>pair.Key).ToArray() )
+			picks.Remove(go);
+	}
 	readonly HashSet<(int,int)> wanted = new();
 	readonly Dictionary<Placement,GameObject> actors = new();
 	readonly Queue<(GameObject Parent,Placement Spawn,Vector3 Position)> pending = new();
@@ -92,7 +118,7 @@ public sealed partial class RegionStream : Component
 		{
 			loaded[key]?.Destroy();
 			loaded.Remove(key);
-			labels.Remove(key);
+			Forget(key);
 		}
 		foreach ( var key in regions.Keys.Where( k => !wanted.Any( w => Math.Abs(k.Item1-w.Item1)<=1 && Math.Abs(k.Item2-w.Item2)<=1 ) ).ToArray() )
 			regions.Remove(key);
@@ -103,7 +129,7 @@ public sealed partial class RegionStream : Component
 			if ( actor.IsValid() ) actor.Destroy();
 			actors.Remove(spawn);
 		}
-		if ( environment != center && regions.GetValueOrDefault(center) is { } data )
+		if ( regions.GetValueOrDefault(center) is { } data )
 		{
 			environment = center;
 			var tint = Rgb(data.Sun);
@@ -114,8 +140,13 @@ public sealed partial class RegionStream : Component
 			// RT4 GlobalConfig defaults to 56 tiles and 512 units of fade.
 			fog.FogEnabled = fog.DistanceEnabled = true;
 			fog.Mode = FogMode.Distance;
-			fog.DistanceMetric = FogDistanceMetric.ViewDepth;
+			fog.DistanceMetric = FogDistanceMetric.Radial;
 			fog.DistanceRange = new Vector2(Math.Max(50,6144-data.Depth),6656)*WorldTerrain.Unit;
+			if ( WaterAt(focus) is float level && focus.z < level )
+			{
+				fog.Color = new Color(0.08f,0.23f,0.28f);
+				fog.DistanceRange = new Vector2(0,220);
+			}
 			fog.MaximumOpacity = fog.FalloffExponent = 1;
 			fog.HeightEnabled = fog.SunLightingEnabled = false;
 			fog.ColorSource = FogColorSource.Constant;
@@ -133,7 +164,7 @@ public sealed partial class RegionStream : Component
 		Pump();
 		UpdateTravel();
 		DrawLabels();
-		for ( int i = 0; i < 3 && pending.Count != 0; i++ )
+		for ( int i = 0; i < 2 && pending.Count != 0; i++ )
 		{
 			var (parent,spawn,position) = pending.Dequeue();
 			if ( actors.ContainsKey(spawn) || !parent.IsValid() || !mount.Npcs.TryGetValue(spawn.Id,out var npc) ) continue;
@@ -149,10 +180,12 @@ public sealed partial class RegionStream : Component
 			if ( platform.Hit && platform.Normal.z >= 0.6f && (!groundHit.Hit ||
 				Math.Abs(platform.EndPosition.z-position.z) < Math.Abs(groundHit.EndPosition.z-position.z)) )
 				groundHit = platform;
-			if ( groundHit.Hit ) position = groundHit.EndPosition;
+			if ( npc.Name == "Fishing spot" && WaterAt(position) is float surface ) position = position.WithZ(surface);
+			else if ( groundHit.Hit ) position = groundHit.EndPosition;
 			else if ( npc.Name is not ("Duck" or "Duckling" or "Drake" or "Swan") ) continue;
 			var actor = GameObject.Clone( prefab,new CloneConfig(new Transform(position)) );
 			if ( !actor.IsValid() ) continue;
+			if ( npc.ObjectNpc && actor.GetComponent<Rigidbody>() is { } body ) body.MotionEnabled = false;
 			int facing = spawn.Facing;
 			if ( facing is >= 0 and < 8 )
 			{
@@ -172,10 +205,14 @@ public sealed partial class RegionStream : Component
 	sealed class Prepared
 	{
 		public readonly HdBatch Ground = new(), Scenery = new(), Decor = new();
-		public readonly List<(Vector3 Position,string Label)> Labels = new();
+		public readonly List<(Vector3 Position,CatalogEntry Entry,string Models,int[] Textures,(int X,int Y,int Plane) Tile)> Labels = new();
 		public readonly List<(CatalogEntry Entry,Vector3 Origin)> Sounds = new();
-		public readonly List<(CatalogEntry Entry,Vector3 Origin,Rotation Rotation,HdBatch Mesh,bool Solid)> Dynamic = new();
+		public readonly List<(CatalogEntry Entry,Vector3 Origin,Rotation Rotation,HdBatch Mesh,bool Solid,(int X,int Y,int Plane) Tile,int Angle,int Shape)> Dynamic = new();
 	}
+
+	IEnumerator<int> integration;
+	(int,int) integrating;
+	GameObject partialRoot;
 
 	void Pump()
 	{
@@ -186,19 +223,36 @@ public sealed partial class RegionStream : Component
 			if ( task.IsFaulted ) Log.Warning($"Region {key}: {task.Exception.GetBaseException().Message}");
 			regions[key] = task.IsCompletedSuccessfully ? task.Result : null;
 		}
+		if ( integration != null )
+		{
+			if ( !wanted.Contains(integrating) )
+			{
+				partialRoot?.Destroy();
+				Forget(integrating);
+				integration.Dispose();
+				integration = null;
+			}
+			else if ( !integration.MoveNext() )
+			{
+				integration.Dispose();
+				integration = null;
+			}
+			if ( integration == null ) partialRoot = null;
+		}
+		if ( integration == null )
 		foreach ( var (key,task) in building.ToArray() )
 		{
 			if ( !task.IsCompleted ) continue;
 			building.Remove(key);
 			if ( !wanted.Contains(key) ) continue;
 			if ( task.IsFaulted ) Log.Warning($"Mesh {key}: {task.Exception.GetBaseException().Message}");
-			if ( task.IsCompletedSuccessfully ) Load(key.Item1,key.Item2,task.Result);
+			if ( task.IsCompletedSuccessfully ) { integrating = key; integration = Load(key.Item1,key.Item2,task.Result); }
 			else loaded[key] = null;
 			break;
 		}
 		foreach ( var (x,y) in wanted )
 		{
-			if ( loaded.ContainsKey((x,y)) || building.ContainsKey((x,y)) ) continue;
+			if ( (integration != null && integrating == (x,y)) || loaded.ContainsKey((x,y)) || building.ContainsKey((x,y)) ) continue;
 			bool ready = true;
 			for ( int a = x-1; a <= x+1; a++ )
 			for ( int b = y-1; b <= y+1; b++ )
@@ -235,14 +289,16 @@ public sealed partial class RegionStream : Component
 			float u = loc.X + ((loc.Angle&1)==0 ? obj.Width : obj.Length)*0.5f;
 			float v = loc.Y + ((loc.Angle&1)==0 ? obj.Length : obj.Width)*0.5f;
 			float h = terrain.Height(u,v,loc.Plane);
-			var origin = WorldTerrain.Local(u,v,h);
+			int source = model < 0 ? obj.Models.FirstOrDefault() : model;
+			var origin = WorldTerrain.Local(u,v,h+SurfaceRules.Lift(source));
 			if ( obj.Sound >= 0 || obj.RandomSounds.Length > 0 )
 				result.Sounds.Add((obj,origin));
 			if ( model < 0 && obj.Models.Length == 0 ) continue;
 			bool animate = obj.Animation is >= 0 and < 65535 && obj.Models.Length > 0 && (model < 0 || obj.Models[0] == model);
-			bool interact = IsDoor(obj) || Portals.ContainsKey(obj.Id);
+			var tile = (x*64+loc.X,y*64+loc.Y,loc.Plane);
+			bool interact = IsDoor(obj) || Portals.ContainsKey(obj.Id) || Special.ContainsKey(tile) ||
+				obj.Actions.Any(TravelAction) || obj.Id == 18493;
 			string ids = model >= 0 ? model.ToString() : string.Join(",",obj.Models);
-			result.Labels.Add((origin,$"O {obj.Id} M {ids}"));
 			if ( !parts.TryGetValue((obj.Id,model),out var mesh) )
 			{
 				var part = model < 0 ? obj : new CatalogEntry(obj.Id) { Models = [model], Colors = obj.Colors, Textures = obj.Textures,
@@ -251,6 +307,7 @@ public sealed partial class RegionStream : Component
 				rig.Read(0);
 				parts[(obj.Id,model)] = mesh = CacheModel.MakeMesh(rig,mount.Floors);
 			}
+			result.Labels.Add((origin,obj,ids,mesh.TextureIds().ToArray(),tile));
 			float Contour( Vector3 pos ) => (terrain.Height(pos.y/WorldTerrain.TileSize,-pos.x/WorldTerrain.TileSize,loc.Plane)-h)*WorldTerrain.Unit;
 			bool solid = loc.Shape switch
 			{
@@ -264,10 +321,15 @@ public sealed partial class RegionStream : Component
 				if ( (animate || interact) && !mirror )
 				{
 					var local = new HdBatch();
-					local.Place(mesh,Vector3.Zero,Rotation.Identity,solid || interact,false,null,SurfaceFor(obj));
-					result.Dynamic.Add((obj,origin,rot,local,solid || interact));
+					local.Place(mesh,Vector3.Zero,Rotation.Identity,solid || interact,false,null,mount.Doors.GetValueOrDefault(obj.Id).Metal ? (byte)2 : SurfaceFor(obj));
+					result.Dynamic.Add((obj,origin,rot,local,solid || interact,tile,angle,loc.Shape));
 				}
-				else (obj.Shadow ? scenery : decor).Place(mesh,origin,rot,solid,mirror,obj.Contour ? Contour : null,SurfaceFor(obj));
+				else
+				{
+					var batch = obj.Shadow ? scenery : decor;
+					batch.Place(mesh,origin,rot,solid,mirror,obj.Contour || SurfaceRules.Contour(source) ? Contour : null,SurfaceFor(obj));
+					batch.RecordPlacement(result.Labels.Count-1);
+				}
 			}
 			Place(loc.Angle+(loc.Shape == 7 ? 2 : 0),loc.Shape==2);
 			if ( loc.Shape is 2 or 8 ) Place(loc.Angle+(loc.Shape==2 ? 1 : 2),false);
@@ -275,19 +337,25 @@ public sealed partial class RegionStream : Component
 		var textureIds = result.Ground.TextureIds().Concat(scenery.TextureIds()).Concat(decor.TextureIds())
 			.Concat(result.Dynamic.SelectMany(item => item.Mesh.TextureIds()));
 		mount.Materials.Prepare(reader,textureIds);
+		result.Ground.PrepareBuffers();
+		scenery.PrepareBuffers();
+		decor.PrepareBuffers();
 		return result;
 	}
 
-	void Load( int x,int y,Prepared data )
+	IEnumerator<int> Load( int x,int y,Prepared data )
 	{
 		var area = regions[(x,y)];
 		var terrain = new WorldTerrain(mount,regions,x,y);
-		var root = new GameObject( GameObject,true,$"Region {x} {y}" );
+		var root = partialRoot = new GameObject( GameObject,true,$"Region {x} {y}" );
 		root.LocalPosition = WorldTerrain.Origin(x,y);
 		labels[(x,y)] = data.Labels;
-		Build(root,data.Ground,"Ground",true);
-		Build(root,data.Scenery,"Scenery",true);
-		Build(root,data.Decor,"Non-shadow scenery",false);
+		foreach ( int step in Upload(root,data.Ground,"Ground",true) ) yield return step;
+		yield return 0;
+		foreach ( int step in Upload(root,data.Scenery,"Scenery",true) ) yield return step;
+		yield return 0;
+		foreach ( int step in Upload(root,data.Decor,"Non-shadow scenery",false) ) yield return step;
+		yield return 0;
 		AddWater(root,area);
 		foreach ( var (obj,origin) in data.Sounds )
 		{
@@ -295,8 +363,10 @@ public sealed partial class RegionStream : Component
 			sound.LocalPosition = origin;
 			sound.AddComponent<AreaSound>().Source = obj;
 		}
-		foreach ( var (obj,origin,rotation,mesh,solid) in data.Dynamic )
+		int count = 0;
+		foreach ( var (obj,origin,rotation,mesh,solid,tile,angle,shape) in data.Dynamic )
 		{
+			if ( ++count % 8 == 0 ) yield return 0;
 			var go = new GameObject(root,true,obj.Title);
 			go.LocalPosition = origin;
 			go.LocalRotation = rotation;
@@ -318,7 +388,8 @@ public sealed partial class RegionStream : Component
 				}
 			}
 			else Build(go,mesh,obj.Title,obj.Shadow,attach:true);
-			if ( IsDoor(obj) || Portals.ContainsKey(obj.Id) ) go.AddComponent<WorldAction>().Setup(obj.Id,mesh.Points);
+			if ( IsDoor(obj) || obj.Actions.Count > 0 || Portals.ContainsKey(obj.Id) || Special.ContainsKey(tile) )
+				go.AddComponent<WorldAction>().Setup(this,obj,tile,angle,shape,IsDoor(obj),mount.Doors.GetValueOrDefault(obj.Id));
 		}
 		loaded[(x,y)] = root;
 		foreach ( var light in area.Lights )
@@ -343,12 +414,26 @@ public sealed partial class RegionStream : Component
 		}
 	}
 
+	IEnumerable<int> Upload( GameObject parent,HdBatch batch,string name,bool shadow )
+	{
+		if ( !batch.HasBuffers ) yield break;
+		var builder = Model.Builder.WithName($"{parent.Name} {name}");
+		foreach ( int step in batch.Upload(builder,mount.Materials) ) yield return step;
+		Attach(parent,batch,name,shadow,false,builder.Create());
+	}
+
 	void Build( GameObject parent,HdBatch batch,string name,bool shadow,bool attach = false )
 	{
 		var builder = Model.Builder.WithName( $"{parent.Name} {name}" );
 		if ( !batch.Build(builder,mount.Materials) ) return;
-		var model = builder.Create();
+		Attach(parent,batch,name,shadow,attach,builder.Create());
+	}
+
+	void Attach(GameObject parent,HdBatch batch,string name,bool shadow,bool attach,Model model)
+	{
 		var go = attach ? parent : new GameObject(parent,true,name);
+		if ( batch.Placements.Count>0 )
+			picks[go] = (integrating,batch.Placements.Select(p=>p.End).ToArray(),batch.Placements.Select(p=>p.Label).ToArray());
 		if ( !attach ) go.Tags.Add(name == "Ground" ? "rs_ground" : "rs_platform");
 		var renderer = go.AddComponent<ModelRenderer>();
 		renderer.Model = model;

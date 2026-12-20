@@ -22,7 +22,7 @@ Copy-Item .\Assets\shaders\2009scape\*.shader $shaders.FullName
 | Assets/2009scape/configs | Server/data/configs in the adjacent 2009scape checkout |
 | Assets/2009scape/music | Server/data/cache if available, configurable with `-MusicCache` |
 
-The server files are npc_configs.json, npc_spawns.json, item_configs.json, music_regions.json and xteas.json. Windows programs can write through junctions. Unlink them before cleaning the installation.
+The server files are npc_configs.json, npc_spawns.json, item_configs.json, door_configs.json, music_regions.json and xteas.json. Windows programs can write through junctions. Unlink them before cleaning the installation.
 
 3. Restart s&box and enable 2009Scape. In Sandbox, open Lumbridge with this console command.
 
@@ -30,7 +30,7 @@ The server files are npc_configs.json, npc_spawns.json, item_configs.json, music
 map mount://2009scape/maps/Lumbridge.scene
 ```
 
-The origin is tile 3232,3232. Each region is 64 tiles square. The active window covers the current region plus its eight neighbors, with a surrounding data margin for shared heights and colors. The host includes the players' windows. Workers read region data, prepare terrain, place scenery triangles and decode textures. s&box model uploads, collision cooking and prefab creation still run on the main thread. A controller entering unfinished terrain returns to its last loaded position, including in noclip.
+The origin is tile 3232,3232. Each region is 64 tiles square. The active window covers the current region plus its eight neighbors, with a surrounding data margin for shared heights and colors. The host includes the players' windows. Workers read region data, prepare terrain, place scenery triangles and decode textures. Workers also compute bounds and pack vertex and index buffers. The scene thread uploads batches incrementally and cooks each collision mesh intact. New prefabs and collision cooking can still stall individual frames. A controller entering unfinished terrain returns to its last loaded position, including in noclip.
 
 ## Console
 
@@ -38,12 +38,32 @@ The origin is tile 3232,3232. Each region is 64 tiles square. The active window 
 | --- | --- |
 | `rs.teleport Varrock` | Travel to a named map |
 | `rs.teleport 50 50` or `rs.teleport 12850` | Travel by region coordinates or packed region ID |
-| `rs.debug` | Toggle labels with no arguments on a loaded 2009Scape map. Shows object (O), NPC (N) and model (M) labels |
-| `rs.debug_distance 320` | Set label range in s&box units |
+| `rs.position` | Print tile, nearest plane, region, packed ID, local tile, world position and camera angles |
+| `rs.debug_ids models,npcs` | Show a case-insensitive comma-separated selection of models, npcs, entities, objects and textures |
+| `rs.debug_ids all` | Show all categories, cursor details and missing interaction warnings |
+| `rs.debug_ids off` | Clear the selection |
+| `rs.debug_distance 320` | Label distance in s&box units, 1 to 8192 |
+| `rs.interpolate true` | Interpolate between animation keys. Change before loading a model. Restart to rebuild cached clips |
 | `music_volume 0.25` | Set the built-in s&box music volume from 0 to 1 |
 | `rs.ambient_volume 0.85` | Set area sound volume from 0 to 1 |
 
-Named starts include Lumbridge, Varrock, Falador, Draynor, AlKharid, Edgeville, Camelot, Ardougne and Yanille. Travel waits for collision and searches for a clear ground-level landing near the requested tile. The use key swings openable doors and gates. Wizard Guild portals and runecrafting altar exits use their server destinations. Other scripted travel and quest checks are incomplete.
+## Map selector and travel
+
+Map names are also arguments to `rs.teleport`. The selector uses the spell's landing tile and plane. During play, travel waits for collision and searches outward only when the exact tile is obstructed. Numeric region travel starts at the center. Previews read terrain and walls from the original world map in index 23 without label or icon layers. Paddewwa uses the surface above its dungeon.
+
+| Source | Names |
+| --- | --- |
+| Modern, home, alternate and Teleother | Lumbridge, LumbridgeHome, TeleotherLumbridge, Varrock, GrandExchange, Falador, Camelot, SeersVillage, Ardougne, Watchtower, Trollheim, ApeAtoll |
+| Ancient | Edgeville, Paddewwa, Senntisten, Kharyrll, Lassar, Dareeyak, Carrallangar, Annakarl, Ghorrock |
+| Lunar, including shared group destinations | LunarHome, Moonclan, Ourania, Waterbirth, BarbarianOutpost, PortKhazard, FishingGuild, Catherby, IcePlateau |
+| Player house exterior portals | Rimmington, Taverley, Pollnivneach, Rellekka, Brimhaven, Yanille |
+| Additional jewellery destinations | Draynor, AlKharid, Karamja |
+
+Use nearby doors, gates, portals and climbable scenery with the use key. With the context cursor visible, point at scenery and right-click for its cache options. The mount opens its own menu. Batched scenery uses collision triangle ranges to look up the object. If the trace has no triangle, the nearest placement is an estimate. Examine is excluded.
+
+Door replacements read door_configs.json. Standard paired doors, gates, automatic closing, the Wizard Guild portals, altar exits, Lumbridge Swamp, Isafdar and Trollweiss cave links, plane changes and special ladder endpoints have handlers. Unusual doors, cave entrances, conditional routes, locks, house instances and quest state are incomplete. Unsupported actions report diagnostics while ID display is enabled.
+
+The server implements object interactions in Java and Kotlin. The client runs RuneScript separately. RuneScript.cs reads IF3 widgets and executes a bounded subset of index 12 on-load scripts, including local variables, branches, calls, arithmetic, visibility and text. Signposts and bank previews exercise this path. Missing opcodes are reported with the script and instruction when debugging. Inventory transactions and full interactive interfaces remain unsupported.
 
 ## Spawn commands
 
@@ -62,10 +82,18 @@ Set `rs.scale 1.1` to restore the default. The saved range is 0.1 to 5. Restart 
 
 * The [RT4 client](https://gitlab.com/2009scape/rt4-client/-/tree/61b952d/client/src/main/java/rt4) supplies SceneGraph tile outlines, PerlinNoise heights, FluType and FloType floors, texture operations, Environment and FogManager defaults, light cycles and ridged water noise. Cache indexes 5, 8, 9 and 26 supply regions, sprites, material graphs and texture metadata. Native HD mode preserves textures explicitly flagged for 64-pixel sampling.
 * The mount translates lighting to s&box ambient, directional and point lights. The directional light casts dynamic shadows. The sky uses RT4's atmospheric clear color. Water uses the underwater terrain, overlay color and opacity, and animated noise. These shaders approximate the client’s fixed-function rendering. Custom light presets, full underwater camera effects and exact overlay transitions are incomplete.
-* Index 16 scenery is batched by region. Models use the placement shape where available. Conditional object variants use the first visible form. Scripts, seasonal overrides and quest state are outside this implementation.
+* Index 16 scenery is batched by region. Models use the placement shape where available. Conditional object variants use the first visible form. Seasonal overrides and quest state are unavailable.
 * The [server](https://gitlab.com/2009scape/2009scape/-/tree/0fdbf323d/Server) supplies NPC placements, facing and walk flags. NPC.java supplies the default home radius and random timing. Native NPCs use s&box physics and obstruction tests for roaming. Scripted routes, special movement types, exact pathfinding, respawn timers and full server combat are incomplete. Friendly NPCs take damage and use 3 HP when their source health is absent or zero.
 * Non-weapon items are models under models/items. The weapon tab uses equipment slot 3. Test swings require a melee interface, attack speed and attack animation in the server data. Eligible weapons use a shared 80-unit melee trace with 10 Sandbox damage. Other equipment can be held without firing. The hands use a static s&box pose.
 * Human skeletons are matched by anatomical skin groups across animation sets, including alternate waist and robe anchors. Compatible human and goblin skeletons use 13-body ragdolls. Other skeletons use a single body. Missing sounds are skipped. Object NPC classification is inferred from interactions, stats and movement.
-* HD model mapping includes cylindrical, planar and spherical projections. Mixed underlays use a single four-texture pass. [Garryscape](https://github.com/Margen67/Garryscape) supplies reference model and floor IDs for native s&box surfaces, non-solid parts and narrow visual seam repairs. The overrides cover selected models. Door hinges use mesh bounds. Animated scenery uses cache skin groups and static collision. Timing uses a uniform rate per sequence.
-* Water uses tagged trigger strips with native buoyancy and swimming. Shorelines and waterfowl movement use tile coverage. Combat checks direct routes and floor support. Ragdolls start from the live pose.
-* Music uses region assignments, index 6 songs, index 15 patches and the original index 14 Vorbis or index 4 synthesized samples. A partially populated client cache can lack songs and instruments. The optional server cache supplies them. Playback is a mono mix with pitch, looping, sustain and volume envelopes. Pitch bends, vibrato, tile-specific changes and some controller events are incomplete. Unavailable patches are skipped.
+* HD model mapping includes cylindrical, planar and spherical projections. Mixed underlays use an opaque base and additional ordered passes with corner alpha. [Garryscape](https://github.com/Margen67/Garryscape) supplies reference model and floor IDs for native s&box surfaces, non-solid parts, texture-specific collision, seam strips and visual caps. Repairs are selective. Open, concave or nonplanar boundaries may remain visible. Source collision simplification is omitted. Animated scenery uses cache skin groups and static collision. Animation keys use the client’s 50 Hz clock.
+* Water uses tagged trigger strips with native buoyancy and swimming. Shorelines and waterfowl movement use tile coverage. The camera uses radial distance fog and switches to a shorter range below water. Combat uses hull sweeps, floor checks, bounded local routing and a progress timeout. Ragdolls start from the live pose.
+* Music uses region assignments, index 6 songs, index 15 patches and the original index 14 Vorbis or index 4 synthesized samples. A partially populated client cache can lack songs and instruments. The optional server cache supplies them. Song530 decodes the cache event streams and builds an in-memory SoundFont. MeltySynth renders the MIDI notes and the mount downmixes to mono. SoundFont envelopes approximate the original patches. Pitch bends, vibrato, some controllers and tile-specific changes remain incomplete. Unavailable patches are skipped.
+
+## Maintenance and checks
+
+Revision-specific code lives in [Code/Revision530](Code/Revision530). [MeltySynth](https://github.com/sinshu/meltysynth/tree/4ba079c9ee1453b03be7e164d254f48426f0aac3) lives in Code/ThirdParty/MeltySynth under its [MIT license](Code/ThirdParty/MeltySynth/LICENSE.txt). This subset includes the synthesizer and SoundFont reader. The s&box build uses streams, scalar sample operations and no Debug.Assert calls. Keep cache data, SoundFonts, compiled shaders, DLLs and thumbnails out of Git.
+
+To reproduce the streaming benchmark, load Lumbridge in a fresh isolated editor scene, place a camera at (0,0,170), and measure 330 calls to Scene.GameTick at 1/60 second. Wait 16 ms between calls outside the timer. At tick 190 move the camera 3200 units along Vector3.Left. Compare the maximum time before and after the move, total tick time, number of ticks above 33 ms and number of loaded regions. This measures scene ticks, not GPU frames. Cache warmth, hardware and other editor activity affect the result.
+
+For a smoke test, check the Grand Exchange clerks 6528–6531, kill NPCs 1, 180 and 1918 on a level surface, inspect the hands and knees, and spawn object NPC 233 to check the fishing animation. Check that door 36846 closes on its original tile and portal 2465 returns to tile 2983,3292. Use `rs.position` when reporting a bad tile or interaction.

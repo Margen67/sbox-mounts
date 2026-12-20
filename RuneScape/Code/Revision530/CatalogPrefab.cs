@@ -3,15 +3,15 @@ namespace RuneScape;
 internal sealed class ObjectNpcPrefab( NpcDefinition npc ) : ResourceLoader<RuneScapeMount>
 {
 	protected override object Load() => CatalogPrefab.Create( Path, npc.Title, "Object NPCs",
-		$"mount://2009scape/{npc.Model}", false, animated: true );
+		$"mount://2009scape/{npc.Model}", false, animated: true, id: npc.Id, npc: true );
 }
 
 internal sealed class CatalogPrefab( CatalogEntry entry, bool visible ) : ResourceLoader<RuneScapeMount>
 {
 	protected override object Load() => Create( Path, entry.Title, entry.Weapon ? "Weapons" : "Objects",
-		visible ? $"mount://2009scape/{entry.Model}" : null, entry.Weapon, entry.Melee, entry.AttackTicks, entry.Animation is >= 0 and < 65535 );
+		visible ? $"mount://2009scape/{entry.Model}" : null, entry.Weapon, entry.Melee, entry.AttackTicks, entry.Animation is >= 0 and < 65535,entry.Id );
 
-	internal static PrefabFile Create( string path, string title, string group, string model, bool weapon, bool melee = false, int ticks = 0, bool animated = false )
+	internal static PrefabFile Create( string path, string title, string group, string model, bool weapon, bool melee = false, int ticks = 0, bool animated = false,int id = -1,bool npc = false )
 	{
 		var builder = new PrefabBuilder().WithName( path )
 			.WithMetadata( "Title", title ).WithMetadata( "Group", group );
@@ -20,6 +20,9 @@ internal sealed class CatalogPrefab( CatalogEntry entry, bool visible ) : Resour
 		{
 			Game.ActiveScene.Enabled = false;
 			var root = new GameObject( true, title );
+			var identity = root.AddComponent<CacheIdentity>();
+			identity.Id = id;
+			identity.ObjectNpc = npc;
 			root.NetworkMode = NetworkMode.Object;
 			root.Tags.Add( weapon ? "weapon" : "removable" );
 			// Some scenery records are intentionally invisible. Keep their
@@ -49,12 +52,19 @@ internal sealed class CatalogPrefab( CatalogEntry entry, bool visible ) : Resour
 				{
 					var collider = root.AddComponent<ModelCollider>();
 					collider.Model = renderer.Model;
-					collider.Static = true;
+					collider.Static = false;
+					root.AddComponent<Rigidbody>();
 				}
 			}
 		}
 		return builder.Create();
 	}
+}
+
+public sealed class CacheIdentity : Component
+{
+	[Property] public int Id { get; set; }
+	[Property] public bool ObjectNpc { get; set; }
 }
 
 // A shared equip pose and swing for previewing the actual worn meshes.

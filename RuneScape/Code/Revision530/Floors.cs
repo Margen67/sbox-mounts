@@ -4,7 +4,7 @@ internal sealed class Floors
 {
 	internal sealed class Layer
 	{
-		public int Rgb, Texture = -1, Scale = 128, WaterColor = 1190717, Opacity = 16;
+		public int MapColor = -1, Rgb, Texture = -1, Scale = 128, WaterColor = 1190717, Opacity = 16;
 		public bool Blend;
 		public Layer( Buffer530 r, bool overlay )
 		{
@@ -23,7 +23,7 @@ internal sealed class Floors
 					case 2: Texture = r.Byte(); break;
 					case 3: Texture = r.Short(); break;
 					case 5: case 8: case 10: break;
-					case 7: Rgb24(); break;
+					case 7: MapColor = Rgb24(); break;
 					case 9: Scale = r.Short(); break;
 					case 11: r.Byte(); break;
 					case 12: Blend = true; break;

@@ -7,9 +7,12 @@ public sealed class RuneScapeMount : BaseGameMount
 {
 	BaseFileSystem steam;
 	internal HdMaterial Materials;
+	internal HashSet<int> CombatSounds;
+	internal WorldAtlas Atlas;
 	// Index 5 and its name lookup are initialized once during mount. Region
 	// workers only read these tables and open independent streams per group.
 	internal Cache530 Maps;
+	internal readonly Dictionary<int,(int Replace,bool Fence,bool Metal)> Doors = new();
 	internal Floors Floors;
 	internal readonly Dictionary<int,CatalogEntry> Objects = new();
 	internal readonly Dictionary<(int,int),List<Placement>> Spawns = new();
@@ -36,11 +39,22 @@ public sealed class RuneScapeMount : BaseGameMount
 		var reader = Maps = Reader();
 		var models = reader.Table( 7 );
 		Objects.Clear();
+		Doors.Clear();
+		using ( var stream = reader.Configs("door_configs") )
+		using ( var doc = System.Text.Json.JsonDocument.Parse(stream) )
+		foreach ( var row in doc.RootElement.EnumerateArray() )
+		{
+			int id = int.Parse(row.GetProperty("id").ToString());
+			Doors[id] = (int.Parse(row.GetProperty("replaceId").ToString()),
+				bool.Parse(row.GetProperty("fence").ToString()),bool.Parse(row.GetProperty("metal").ToString()));
+		}
 		Spawns.Clear();
 		Floors = new Floors( reader );
+		Atlas = new WorldAtlas(Reader(),Floors);
 		Materials = new HdMaterial( reader,Floors );
 		RegionKeys = RegionData.Keys( reader );
 		var definitions = Npcs = NpcDefinition.Load( reader,Spawns );
+		CombatSounds = definitions.Values.SelectMany(n=>n.Audio).Where(id=>id>0).ToHashSet();
 		foreach ( var (name,coords) in WorldMap.Places )
 			if ( reader.Region($"m{coords.X>>6}_{coords.Y>>6}") >= 0 )
 				context.Add( ResourceType.Scene,$"maps/{name}.scene",new WorldMap(name,coords.X,coords.Y) );
@@ -110,7 +124,7 @@ public sealed class RuneScapeMount : BaseGameMount
 	// every mesh during startup just to identify the empty entries.
 	static readonly HashSet<int> Empty =
 	[
-		1077, 1105, 2214, 2215, 4420, 4873, 6511, 6932, 7630, 9294, 11549, 11583, 14158, 14182,
+		1077, 1105, 2214, 2215, 4420, 4873, 6318, 6511, 6932, 7630, 9294, 11549, 11583, 14158, 14182,
 		14774, 14775, 15553, 15554, 15555, 15556,
 		16510, 17617, 18277, 18328, 18481, 18483, 18595,
 		20063, 22160, 23856, 25362, 25363, 26699, 26844, 26876, 27749, 27841, 27917, 28002,
@@ -171,6 +185,7 @@ internal sealed class NpcPrefab( NpcDefinition definition ) : ResourceLoader<Run
 			npc.Attackable = definition.Attack;
 			npc.Aggressive = definition.Attack && definition.Aggressive;
 			npc.Mobile = definition.Mobile;
+			npc.Roam = definition.Roam;
 			npc.Swimmer = definition.Name is "Duck" or "Duckling" or "Drake" or "Swan";
 			npc.Reach = 30 + radius;
 			if ( !definition.Mobile ) mover.MotionEnabled = false;
