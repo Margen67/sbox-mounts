@@ -215,7 +215,7 @@ internal sealed class CacheSound( int id ) : ResourceLoader<RuneScapeMount>
 		return (silence, samples);
 	}
 
-	internal static byte[] Synthesize( byte[] data )
+	internal static byte[] Synthesize( byte[] data,bool classic = false )
 	{
 		var r = new Buffer530( data );
 		var mix = Array.Empty<double>();
@@ -225,13 +225,17 @@ internal sealed class CacheSound( int id ) : ResourceLoader<RuneScapeMount>
 			var (offset, samples) = Instrument( r );
 			int size = offset+samples.Length;
 			if ( size > mix.Length ) Array.Resize(ref mix,size);
-			for ( int i = 0; i < samples.Length; i++ ) mix[offset+i] += samples[i];
+			for ( int i = 0; i < samples.Length; i++ ) {
+				// RT4 SynthSound mixes each oscillator into a signed byte.
+				if ( classic ) mix[offset+i] = Math.Clamp(mix[offset+i]+(Math.Clamp(samples[i],-32768,32767)>>8),-128,127);
+				else mix[offset+i] += samples[i];
+			}
 		}
 		if ( r.Remaining != 4 ) throw new InvalidDataException( "Unexpected sound trailer" );
 		if ( mix.Length == 0 ) return [];
 		// Sum before quantization. Preserve headroom without hard clipping
 		// individual instruments or boosting quiet background noise indefinitely.
-		double gain = Math.Min(2,28500/Math.Max(1,Math.Max(mix.Max(),-mix.Min())));
+		double gain = classic ? 220 : Math.Min(2,28500/Math.Max(1,Math.Max(mix.Max(),-mix.Min())));
 		var pcm = new byte[mix.Length*2];
 		for ( int i = 0; i < mix.Length; i++ )
 		{
@@ -242,6 +246,6 @@ internal sealed class CacheSound( int id ) : ResourceLoader<RuneScapeMount>
 		return pcm;
 	}
 
-	protected override object Load() => SoundFile.FromPcm( Path, Synthesize( Host.Reader().Group( 4, id ) ),
+	protected override object Load() => SoundFile.FromPcm( Path, Synthesize( Host.Reader().Group( 4, id ),Host.CombatSounds.Contains(id) ),
 		new SoundFile.PcmOptions { Channels = 1, Rate = Rate, LoopStart = -1 } );
 }

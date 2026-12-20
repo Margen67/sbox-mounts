@@ -8,6 +8,9 @@ namespace RuneScape;
 
 internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry entry = null ) : ResourceLoader<RuneScapeMount>
 {
+	[ConVar("rs.interpolate",ConVarFlags.Saved,Help="Interpolate cache animation keys on newly loaded models.")]
+	public static bool Interpolate { get; set; } = true;
+
 	internal static byte Channel( int hsl, double offset )
 	{
 		double h = ((hsl >> 10) + 0.5) / 64 + offset;
@@ -37,7 +40,7 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 
 		bool actor = npc != null && !npc.ObjectNpc;
 		if ( actor ) model.WithSurface( "flesh" );
-		else if ( npc != null ) model.AddCollisionBox(bounds.Size*0.5f,bounds.Center,Rotation.Identity);
+		else model.AddCollisionBox(bounds.Size*0.5f,bounds.Center,Rotation.Identity);
 		int count = rig.Parts.Count;
 		var flesh = GameResource.Load<Surface>( "surfaces/flesh.surface" );
 		var hitboxes = model.AddHitboxSet();
@@ -70,9 +73,23 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 			hitboxes.AddBox( $"hit_{name}", name, new BBox( center - half, center + half ) ).WithSurface( "flesh" );
 			var body = model.AddBody( i < 2 ? 5f : 1.5f, flesh, name ).SetBindPose( bind[i] ).SetDamping( 0.1f, 0.6f );
 			body.AddBox( half, new Transform( center ) );
-			if ( p >= 0 )
-				model.AddBallJoint( i, p, Transform.Zero, bind[p].ToLocal( bind[i] ), false )
-					.WithSwingLimit( 65 ).WithTwistLimit( -45, 45 );
+			if ( p < 0 ) continue;
+			var anchor = bind[p].ToLocal(bind[i]);
+			if ( rig.Human && (i is 4 or 7 || i >= 11 && i < rig.Bodies) )
+			{
+				// The hinge's local X axis runs across the body. Opposite axes
+				// keep flexion of the knees and elbows on opposite sides.
+				var axis = Rotation.LookAt(i is 4 or 7 ? Vector3.Left : Vector3.Right);
+				var hinge = model.AddHingeJoint(p,i,new Transform(anchor.Position,axis),new Transform(Vector3.Zero,axis),false);
+				hinge.EnableTwistLimit = true;
+				hinge.TwistLimit = new Vector2(0,i is 4 or 7 ? 130 : 145);
+				hinge.Friction = 0.5f;
+			}
+			else
+			{
+				float swing = i switch { 1 => 22, 2 => 35, 5 or 8 => 25, 3 or 6 => 52, _ => 75 };
+				model.AddBallJoint(i,p,Transform.Zero,anchor,false).WithSwingLimit(swing).WithTwistLimit(-25,25);
+			}
 		}
 		model.AddBones( bones );
 		model.WithMass( 26.5f );
@@ -83,14 +100,21 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 		bool hasIdle = false;
 		foreach ( var (name, sequence) in rig.Clips )
 		{
-			if ( sequence is < 0 or >= 65535 ) continue;
+			if ( name == "death" || sequence is < 0 or >= 65535 ) continue;
 			try
 			{
 				var (ticks, poses) = rig.Sequence( sequence, name == "death" );
 				if ( poses.Length == 0 || ticks.Sum() <= 0 ) continue;
 				// AnimationBuilder uses a single frame rate. Keep the original clip
 				// duration and let the engine interpolate the cache's key poses.
-				float rate = 50f * poses.Length / ticks.Sum();
+				int stride = ticks[0];
+				foreach ( int duration in ticks )
+				{
+					int n = duration;
+					while ( n>0 ) (stride,n) = (n,stride%n);
+				}
+				stride = Math.Max(1,stride);
+				float rate = 50f/stride;
 				if ( name == "idle" ) hasIdle = true;
 				var world = new Transform[count];
 				foreach ( var pose in poses )
@@ -103,8 +127,24 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 					}
 				}
 				var animation = model.AddAnimation( name, rate ).WithLooping( name is "idle" or "walk" )
-					.WithInterpolationDisabled( false );
-				foreach ( var pose in poses ) animation.AddFrame( pose );
+					.WithInterpolationDisabled( !Interpolate );
+				for ( int frame = 0; frame < poses.Length; frame++ )
+				{
+					var pose = poses[frame];
+					var next = poses[(frame+1)%poses.Length];
+					for ( int t = 0; t < ticks[frame]; t+=stride )
+					{
+						if ( !Interpolate || ticks[frame] >= 50 || t == 0 || (frame+1 == poses.Length && name is not ("idle" or "walk")) )
+						{
+							animation.AddFrame(pose);
+							continue;
+						}
+						var sample = new Transform[count];
+						for ( int bone = 0; bone < count; bone++ )
+							sample[bone] = Transform.Lerp(pose[bone],next[bone],t/(float)ticks[frame],true);
+						animation.AddFrame(sample);
+					}
+				}
 			}
 			catch ( InvalidDataException e )
 			{
@@ -134,13 +174,14 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 		var batch = new HdBatch();
 		// Keep cache flat faces and sharp creases. Smooth only connected
 		// triangles sharing a source vertex, including across palette seams.
+		bool Smooth(int i) => !rig.Flat[i] || rig.Textures[i]==123 && rig.SourceModels[i] is 36792 or 36794 or 36796 or 36797 or 36799;
 		var normals = new Vector3[faces];
 		var adjacent = new List<int>[positions.Count];
 		for ( int i = 0; i < faces; i++ )
 		{
 			var (a, b, c, _) = rig.Faces[i];
 			normals[i] = Vector3.Cross( positions[b] - positions[a], positions[c] - positions[a] ).Normal;
-			if ( rig.Flat[i] ) continue;
+			if ( !Smooth(i) ) continue;
 			(adjacent[a] ??= new()).Add( i );
 			(adjacent[b] ??= new()).Add( i );
 			(adjacent[c] ??= new()).Add( i );
@@ -149,13 +190,17 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 		{
 			var (a, b, c, color) = rig.Faces[i];
 			int texture = rig.Textures[i];
-			if ( floors.Flipped.Contains(texture) ) continue;
+			if ( SurfaceRules.Skip(rig.SourceModels[i]) || floors.Flipped.Contains(texture) ) continue;
+			int source = rig.SourceModels[i];
+			if ( texture==225 && source is 15265 or 15266 ) texture = -1;
 			int alpha = rig.Alpha[i];
+			if ( source==2318 ) alpha = 255-(int)((255-alpha)*0.35f);
+			if ( source==36492 && texture==91 || source==38150 && texture is 91 or 139 or 167 ) alpha = 0;
 			int material = alpha > 0 ? HdMaterial.BlendBase+texture+1 : texture;
 			var target = batch.Buffer(material);
 			batch.Mark(material,target.Count,rig.SourceModels[i]);
 			var tint = Tint( color );
-			if ( texture >= 0 )
+			if ( texture >= 0 && !SurfaceRules.Tint(source,texture) )
 			{
 				var rgb = floors.Modulate( texture,new Vector3(tint.x,tint.y,tint.z) );
 				tint = new Vector4(rgb.x,rgb.y,rgb.z,1);
@@ -170,7 +215,7 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 			{
 				int k = j == 0 ? a : j == 1 ? b : c;
 				var normal = normals[i];
-				if ( !rig.Flat[i] )
+				if ( Smooth(i) )
 				{
 					var sum = Vector3.Zero;
 					foreach ( int other in adjacent[k] )
@@ -186,6 +231,8 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 						1-Vector3.Dot(Vector3.Cross(edge,local),cross)/length );
 				target.Add( new HdVertex(point,normal,uv,tint,skin[k]) );
 			}
+			if ( source==36462 || source==36543 && texture==63 || texture==8 && source is 1570 or 1637 or 8040 or 8157 )
+				batch.ReverseFace(material);
 		}
 		batch.Stitch();
 		return batch;

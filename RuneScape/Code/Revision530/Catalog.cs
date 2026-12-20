@@ -9,6 +9,7 @@ internal sealed class CatalogEntry( int id )
 	public string Name;
 	public int Animation = -1;
 	public bool Opens;
+	public readonly List<string> Actions = new();
 	public string Title => string.IsNullOrWhiteSpace( Name ) || Name == "null" ? id.ToString() : $"{id} {Name}";
 	public int[] Models = [];
 	public Dictionary<int,int> Colors;
@@ -44,6 +45,9 @@ internal sealed class CatalogEntry( int id )
 				{
 					if ( !objects.TryGetValue( child, out var form ) || form.Models.Length == 0 ) continue;
 					entry.Models = form.Models;
+					entry.Opens |= form.Opens;
+					if ( entry.Actions.Count == 0 ) entry.Actions.AddRange(form.Actions);
+					entry.Name ??= form.Name;
 					entry.Scale = form.Scale;
 					entry.Colors = form.Colors;
 					entry.Offset = form.Offset;
@@ -119,7 +123,12 @@ internal sealed class CatalogEntry( int id )
 					break;
 				case 5: Models = r.Shorts( r.Byte() ); break;
 				case 2: Name = r.Text(); break;
-				case >= 30 and <= 34: Opens |= r.Text() == "Open"; break;
+				case >= 30 and <= 34:
+					string action = r.Text();
+					if ( string.IsNullOrWhiteSpace(action) || action.ToLowerInvariant() is "examine" or "hidden" or "null" ) break;
+					Opens |= action == "Open";
+					Actions.Add(action);
+					break;
 				case 40: Recolor( r ); break;
 				case 41:
 					Textures = new();

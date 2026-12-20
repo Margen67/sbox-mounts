@@ -4,26 +4,6 @@ internal sealed class HdMaterial( Cache530 cache, Floors floors )
 {
 	public const int BlendBase = 65536;
 	Texture water;
-	readonly Dictionary<int,Texture> images = new();
-	readonly Dictionary<(int,int,int,int),Material> ground = new();
-
-	public Material Ground( (int,int,int,int) key )
-	{
-		if ( ground.TryGetValue(key,out var result) ) return result;
-		int[] layers = [key.Item1,key.Item2,key.Item3,key.Item4];
-		var mat = Get(layers[0]/65536-1).CreateCopy($"2009scape/floor_{ground.Count}.vmat");
-		mat.SetFeature("F_TERRAIN",1);
-		mat.SetFeature("F_ALPHA_TEST",0);
-		for ( int i = 1; i < 4; i++ )
-		{
-			int texture = layers[i]/65536-1;
-			Get(texture);
-			mat.Set($"g_tLayer{i}",images[texture]);
-		}
-		float Scale( int i ) => 128f/Math.Max(1,layers[i]&65535);
-		mat.Set("g_vScale",new Vector4(Scale(0),Scale(1),Scale(2),Scale(3)));
-		return ground[key] = mat;
-	}
 	readonly HdTexture textures = new( cache,floors );
 	readonly System.Collections.Concurrent.ConcurrentDictionary<int,(byte[] Pixels,Vector2 Scroll)> prepared = new();
 
@@ -78,7 +58,6 @@ internal sealed class HdMaterial( Cache530 cache, Floors floors )
 				color = Texture.Create( 1,1 ).WithData( new byte[] { CacheModel.Channel(hsl,1.0/3), CacheModel.Channel(hsl,0), CacheModel.Channel(hsl,-1.0/3), 255 } ).Finish();
 			}
 		}
-		images[id] = color;
 		mat.Set( "g_tColor",color );
 		return materials[id] = mat;
 	}
@@ -90,7 +69,6 @@ internal struct HdVertex
 	[VertexLayout.Normal] public Vector3 Normal;
 	[VertexLayout.Tangent] public Vector3 Tangent;
 	[VertexLayout.TexCoord(0)] public Vector2 UV;
-	[VertexLayout.TexCoord(5)] public Vector4 Mix;
 	[VertexLayout.TexCoord(4)] public Vector4 Surface;
 	[VertexLayout.BlendIndices] public Color32 Bones;
 	[VertexLayout.BlendWeight] public Color32 Weights;
@@ -107,27 +85,12 @@ internal struct HdVertex
 	}
 }
 
-internal sealed class HdBatch
+internal sealed partial class HdBatch
 {
-	readonly Dictionary<(int,int,int,int),int> ground = new();
 	public IEnumerable<int> TextureIds()
 	{
 		foreach ( int id in buffers.Keys )
 			if ( id >= 0 ) yield return id >= HdMaterial.BlendBase ? id-HdMaterial.BlendBase-1 : id;
-		foreach ( var (a,b,c,d) in ground.Keys )
-		{
-			yield return (a>>16)-1;
-			yield return (b>>16)-1;
-			yield return (c>>16)-1;
-			yield return (d>>16)-1;
-		}
-	}
-
-	public List<HdVertex> Ground( int[] keys )
-	{
-		var key = (keys[0],keys[1],keys.Length > 2 ? keys[2] : keys[0],keys.Length > 3 ? keys[3] : keys[0]);
-		if ( !ground.TryGetValue(key,out int id) ) ground[key] = id = -2-ground.Count;
-		return Buffer(id);
 	}
 
 	readonly Dictionary<int,List<HdVertex>> buffers = new();
@@ -142,9 +105,28 @@ internal sealed class HdBatch
 	readonly Dictionary<(int Material,int Start),byte> faceSurfaces = new();
 	readonly Dictionary<int,float> widths = new();
 
+	public void ReverseFace(int material)
+	{
+		var list = buffers[material];
+		int first = list.Count;
+		faceSurfaces[(material,first)] = byte.MaxValue;
+		for ( int i=1; i<=3; i++ )
+		{
+			var vertex = list[first-i];
+			vertex.Normal = -vertex.Normal;
+			list.Add(vertex);
+		}
+	}
+
 	public void Mark( int material,int start,int model )
 	{
-		byte surface = SurfaceRules.Model(model);
+		int texture = material >= HdMaterial.BlendBase ? material-HdMaterial.BlendBase-1 : material;
+		byte surface = SurfaceRules.Collides(model,texture) ? SurfaceRules.Model(model) : byte.MaxValue;
+		if ( SurfaceRules.Caps(model) != null || SurfaceRules.BaseHeight(model) > 0 || SurfaceRules.Underside(model) > 0 )
+		{
+			if ( !repair.TryGetValue(model,out var faces) ) repair[model] = faces = new();
+			faces.Add((material,start));
+		}
 		if ( surface != 0 ) faceSurfaces[(material,start)] = surface;
 		float width = SurfaceRules.Seam(model);
 		if ( width > 0 ) widths[material] = width*WorldTerrain.Unit;
@@ -154,6 +136,7 @@ internal sealed class HdBatch
 	// are visual only and never close gaps in the player's collision mesh.
 	public void Stitch()
 	{
+		foreach ( var (id,faces) in repair ) CloseEdges(id,faces);
 		foreach ( var (material,width) in widths )
 		{
 			var list = buffers[material];
@@ -215,6 +198,14 @@ internal sealed class HdBatch
 		}
 	}
 
+	// One range per collidable placement, in the triangle order supplied to AddCollisionMesh.
+	public readonly List<(int End,int Label)> Placements = new();
+	public void RecordPlacement(int label)
+	{
+		if ( surfaces.Count > (Placements.Count==0 ? 0 : Placements[^1].End) )
+			Placements.Add((surfaces.Count,label));
+	}
+
 	readonly List<byte> surfaces = new();
 	public void AddCollision( ModelBuilder model )
 	{
@@ -231,12 +222,52 @@ internal sealed class HdBatch
 		Indices.Add(i); Indices.Add(i+1); Indices.Add(i+2);
 	}
 
+	readonly List<(int Material,HdVertex[] Vertices,int[] Indices,BBox Bounds)> uploads = new();
+
+	// Only called on completed static batches, before publishing to the scene.
+	public void PrepareBuffers()
+	{
+		foreach ( var (id,list) in buffers )
+		{
+			if ( list.Count == 0 ) continue;
+			var vertices = list.ToArray();
+			var indices = new int[list.Count];
+			var box = new BBox(vertices[0].Position,vertices[0].Position);
+			for ( int i=0; i<vertices.Length; i++ )
+			{
+				indices[i] = i;
+				box = box.AddPoint(vertices[i].Position);
+			}
+			uploads.Add((id,vertices,indices,box));
+			list.Clear();
+			list.TrimExcess();
+		}
+		buffers.Clear();
+	}
+
+	public IEnumerable<int> Upload(ModelBuilder model,HdMaterial materials)
+	{
+		int size = 0;
+		foreach ( var (id,vertices,indices,bounds) in uploads )
+		{
+			var mesh = new Mesh(materials.Get(id)) { Bounds = bounds };
+			mesh.CreateVertexBuffer(vertices.Length,vertices);
+			mesh.CreateIndexBuffer(indices.Length,indices);
+			model.AddMesh(mesh);
+			size += vertices.Length+1024;
+			if ( size >= 60000 ) { size = 0; yield return 0; }
+		}
+		if ( Points.Count != 0 ) AddCollision(model);
+		uploads.Clear();
+	}
+	public bool HasBuffers => uploads.Count > 0;
+
 	public bool Build( ModelBuilder model, HdMaterial materials, BBox? bounds = null )
 	{
 		foreach ( var (id,list) in buffers )
 		{
 			if ( list.Count == 0 ) continue;
-			var mesh = new Mesh( id < -1 ? materials.Ground(ground.First(pair => pair.Value == id).Key) : materials.Get(id) ) { Bounds = bounds ?? BBox.FromPoints( list.Select( v => v.Position ).ToArray() ) };
+			var mesh = new Mesh( materials.Get(id) ) { Bounds = bounds ?? BBox.FromPoints( list.Select( v => v.Position ).ToArray() ) };
 			mesh.CreateVertexBuffer( list.Count,list.ToArray() );
 			mesh.CreateIndexBuffer( list.Count,Enumerable.Range(0,list.Count).ToArray() );
 			model.AddMesh( mesh );

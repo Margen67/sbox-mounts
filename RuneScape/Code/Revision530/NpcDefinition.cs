@@ -18,6 +18,7 @@ internal sealed class NpcDefinition( int id )
 	int movementFlags;
 	public string Title => string.IsNullOrEmpty( Name ) || Name == "null" ? Prefab : $"{Prefab} {Name}";
 	public int Bas = -1, Width = 128, Height = 128;
+	public int Roam = 11;
 	public int Hp = 1, Strength = 1, AttackTicks = 4, Melee = -1, Hurt = -1, Death = -1;
 	public int StrengthBonus;
 	public int MaxHit => Math.Max( 1, (int)Math.Floor( 0.5 + (Strength + 9) * (StrengthBonus + 64) / 640.0 ) );
@@ -49,6 +50,7 @@ internal sealed class NpcDefinition( int id )
 			npc.Aggressive = row.TryGetProperty( "aggressive", out var aggressive ) && bool.TryParse( aggressive.ToString(), out var attacks ) && attacks;
 			npc.stats = Number( "lifepoints" ) > 0;
 			npc.Hp = Math.Max( 1, Number( "lifepoints", 1 ) );
+			npc.Roam = Math.Max(0,Number("movement_radius",11));
 			npc.Strength = Number( "strength_level", 1 );
 			npc.AttackTicks = Math.Max( 1, Number( "attack_speed", 4 ) );
 			if ( row.TryGetProperty( "bonuses", out var bonuses ) )
@@ -99,7 +101,7 @@ internal sealed class NpcDefinition( int id )
 				}
 			}
 			npc.Mobile = hasWalk && walks.GetValueOrDefault( npc.Id, (npc.movementFlags & 2) != 0 );
-			npc.ObjectNpc = !npc.Attack && !npc.talk && !npc.stats &&
+			npc.ObjectNpc = npc.Name == "Fishing spot" || !npc.Attack && !npc.talk && !npc.stats &&
 				(npc.resourceAction || (!npc.Mobile && npc.Bas < 0));
 		}
 		return all;

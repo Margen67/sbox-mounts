@@ -4,7 +4,7 @@ namespace RuneScape;
 internal sealed class Song530
 {
 	public const int Rate = 22050;
-	readonly List<(int Key,int Start,int End,int Level,int Patch,int Volume)> voices = new();
+	readonly List<(int Key,int Start,int End,int Level,int Patch,int Volume,int Channel)> voices = new();
 	readonly Dictionary<int,Instrument530> patches = new();
 	internal readonly Dictionary<int,Sample530> Samples = new();
 	readonly int length;
@@ -102,7 +102,7 @@ internal sealed class Song530
 			void Finish( int k )
 			{
 				if ( active.Remove(k,out var voice) )
-					voices.Add((k&127,voice.Start,(int)position,voice.Level,voice.Patch,voice.Volume));
+					voices.Add((k&127,voice.Start,(int)position,voice.Level,voice.Patch,voice.Volume,k/128));
 				sustained.Remove(k);
 			}
 			if ( e.Key >= 2064 )
@@ -146,57 +146,161 @@ internal sealed class Song530
 		}
 	}
 
+	// Construct a stream-only SF2 from the notes this track uses. No external
+	// General MIDI bank is required, including for the percussion channel.
+	MeltySynth.SoundFont Bank(Dictionary<int,int> programs)
+	{
+		using var stream = new MemoryStream();
+		using var w = new BinaryWriter(stream);
+		void Tag(string tag) => w.Write(System.Text.Encoding.ASCII.GetBytes(tag));
+		void Name(string name) => Tag(name.PadRight(20,'\0'));
+		void Word(int n) => w.Write((ushort)n);
+		void Pair(int a,int b) { Word(a); Word(b); }
+		void Chunk(string tag,Action body)
+		{
+			Tag(tag);
+			long marker = stream.Position;
+			w.Write(0);
+			body();
+			long end = stream.Position;
+			stream.Position = marker;
+			w.Write((int)(end-marker-4));
+			stream.Position = end;
+		}
+		var zones = voices.Select(v => (v.Patch,v.Key)).Distinct()
+			.Where(z => patches.ContainsKey(z.Patch))
+			.Select(z => (z.Patch,z.Key,Number:patches[z.Patch].Sample[z.Key]))
+			.Where(z => Samples.GetValueOrDefault(z.Number)?.Pcm?.Length > 2)
+			.OrderBy(z => z.Patch).ThenBy(z => z.Key).ToArray();
+		if ( zones.Length == 0 ) return null;
+		var instruments = zones.GroupBy(z => z.Patch).ToArray();
+		var waves = zones.Select(z => z.Number).Distinct().ToArray();
+		var starts = new Dictionary<int,int>();
+		var loops = new Dictionary<int,(int Start,int End)>();
+		Chunk("RIFF",() =>
+		{
+			Tag("sfbk");
+			Chunk("LIST",() =>
+			{
+				Tag("INFO");
+				Chunk("ifil",()=>Pair(2,1));
+				Chunk("INAM",()=>Name("Revision 530"));
+			});
+			Chunk("LIST",() =>
+			{
+				Tag("sdta");
+				Chunk("smpl",() =>
+				{
+					long start = stream.Position;
+					foreach ( int n in waves )
+					{
+						var wave = Samples[n];
+						starts[n] = (int)((stream.Position-start)/2);
+						bool loop = (n&2)!=0 && wave.Start >= 0 && wave.Start < wave.End && wave.End <= wave.Pcm.Length;
+						int end = loop ? wave.End : wave.Pcm.Length;
+						for ( int i=0; i<end; i++ ) w.Write(wave.Pcm[i]);
+						if ( loop && wave.PingPong )
+							for ( int i=end-1; i>=wave.Start; i-- ) w.Write(wave.Pcm[i]);
+						loops[n] = (loop ? wave.Start : 0,(int)((stream.Position-start)/2)-starts[n]);
+						w.Write(new byte[92]);
+					}
+				});
+			});
+			Chunk("LIST",() =>
+			{
+				Tag("pdta");
+				int count = instruments.Length;
+				Chunk("phdr",() =>
+				{
+					for ( int i=0; i<=count; i++ )
+					{
+						Name(i==count ? "EOP" : $"Patch {instruments[i].Key}");
+						if ( i<count ) programs[instruments[i].Key] = i%128;
+						Pair(i%128,i<count && instruments[i].Key >= 128 ? 128 : 0);
+						Word(i); w.Write(new byte[12]);
+					}
+				});
+				Chunk("pbag",()=> { for ( int i=0; i<=count; i++ ) Pair(i,0); });
+				Chunk("pmod",()=>w.Write(new byte[10]));
+				Chunk("pgen",()=> { for ( int i=0; i<count; i++ ) Pair(41,i); Pair(0,0); });
+				Chunk("inst",() =>
+				{
+					int index = 0;
+					foreach ( var inst in instruments ) { Name($"Instrument {index}"); Word(index); index += inst.Count(); }
+					Name("EOI"); Word(index);
+				});
+				Chunk("ibag",()=> { for ( int i=0; i<=zones.Length; i++ ) Pair(i*7,0); });
+				Chunk("imod",()=>w.Write(new byte[10]));
+				Chunk("igen",() =>
+				{
+					foreach ( var (id,key,n) in zones )
+					{
+						var patch = patches[id];
+						double pitch = patch.Pitch[key]/256.0;
+						double gain = Math.Max(0.001,patch.Level[key]*patch.Gain/4096.0);
+						var release = patch.Shapes[key].Release;
+						double seconds = release.Length > 1 ? Math.Max(0.01,release[^2]/50.0) : 0.2;
+						Pair(43,key*257);
+						Pair(58,(int)pitch);
+						Pair(52,(int)Math.Round(((int)pitch-pitch)*100));
+						Pair(38,(int)(1200*Math.Log2(seconds)));
+						Pair(48,(int)Math.Max(0,-200*Math.Log10(gain)));
+						Pair(54,(n&2)==0 ? 0 : 1);
+						Pair(53,Array.IndexOf(waves,n));
+					}
+					Pair(0,0);
+				});
+				Chunk("shdr",() =>
+				{
+					foreach ( int n in waves )
+					{
+						int start = starts[n], end = start+loops[n].End;
+						Name($"Sample {n}");
+						w.Write(start); w.Write(end); w.Write(start+loops[n].Start); w.Write(end);
+						w.Write((int)Samples[n].Rate); Word(60); Pair(0,1);
+					}
+					Name("EOS"); w.Write(new byte[26]);
+				});
+			});
+		});
+		stream.Position = 0;
+		return new MeltySynth.SoundFont(stream);
+	}
+
 	public byte[] Render()
 	{
 		if ( length <= 0 ) return [];
+		var programs = new Dictionary<int,int>();
+		var bank = Bank(programs);
+		if ( bank == null ) return [];
+		var synth = new MeltySynth.Synthesizer(bank,Rate);
 		var mix = new float[length];
+		var right = new float[length];
+		int cursor = 0;
+		void Advance(int frame)
+		{
+			synth.Render(mix.AsSpan(cursor,frame-cursor),right.AsSpan(cursor,frame-cursor));
+			cursor = frame;
+		}
+		var events = new List<(int Frame,int Channel,int Key,int Program,int Velocity)>();
 		foreach ( var v in voices )
 		{
-			if ( !patches.TryGetValue(v.Patch,out var patch) ) continue;
-			int number = patch.Sample[v.Key];
-			if ( !Samples.TryGetValue(number,out var sample) || sample.Pcm == null ) continue;
-			var wave = sample.Pcm;
-			double step = sample.Rate/(double)Rate*Math.Pow(2,(v.Key-patch.Pitch[v.Key]/256.0)/12);
-			bool loop = (number&2) != 0 && sample.End > sample.Start && sample.End <= wave.Length;
-			int end = loop ? sample.End : wave.Length;
-			double gain = Math.Pow(v.Level*v.Volume/12700.0,2)*patch.Level[v.Key]*patch.Gain/4096.0;
-			double cursor = 0;
-			var shape = patch.Shapes[v.Key];
-			double Speed( int rate ) => 50.0/Rate*Math.Pow(2,(v.Key-60)*rate/768.0);
-			double attack = Speed(shape.AttackRate), decay = Speed(shape.SustainRate)*shape.Decay/200;
-			double tail = Speed(shape.ReleaseRate);
-			int release = shape.Release.Length > 0 ? (int)Math.Min(8*Rate,shape.Release[^2]/tail) : loop ? Rate/6 : Rate;
-			double envelope = 0, slope = 0;
-			double Level( int frame )
+			if ( v.Start >= v.End || !programs.TryGetValue(v.Patch,out int program) ) continue;
+			events.Add((v.Start,v.Channel,v.Key,program,Math.Clamp(v.Level*v.Volume/100,1,127)));
+			events.Add((v.End,v.Channel,v.Key,program,0));
+		}
+		foreach ( var e in events.OrderBy(e => e.Frame).ThenBy(e => e.Velocity) )
+		{
+			Advance(e.Frame);
+			if ( e.Velocity == 0 ) synth.NoteOff(e.Channel,e.Key);
+			else
 			{
-				double level = Instrument530.Envelope.Value(shape.Attack,(frame-v.Start)*attack);
-				if ( decay > 0 ) level *= Math.Pow(0.5,(frame-v.Start)*decay);
-				if ( frame <= v.End ) return level;
-				return level*(shape.Release.Length > 0 ? Instrument530.Envelope.Value(shape.Release,(frame-v.End)*tail)
-					: Math.Max(0,1-(frame-v.End)/(double)release));
-			}
-			for ( int i = v.Start; i < Math.Min(length,v.End+release); i++ )
-			{
-				if ( cursor >= end )
-				{
-					if ( !loop ) break;
-					if ( sample.PingPong ) { step = -step; cursor = 2*end-cursor-1; }
-					else cursor -= end-sample.Start;
-				}
-				if ( step < 0 && cursor < sample.Start ) { cursor = 2*sample.Start-cursor; step = -step; }
-				int j = (int)cursor;
-				if ( (uint)j >= wave.Length ) break;
-				double value = wave[j]+(wave[Math.Min(j+1,wave.Length-1)]-wave[j])*(cursor-j);
-				if ( (i-v.Start)%110 == 0 )
-				{
-					envelope = Level(i);
-					slope = (Level(i+110)-envelope)/110;
-				}
-				mix[i] += (float)(gain*envelope*value/32768);
-				envelope += slope;
-				cursor += step;
+				synth.ProcessMidiMessage(e.Channel,0xC0,e.Program,0);
+				synth.NoteOn(e.Channel,e.Key,e.Velocity);
 			}
 		}
+		Advance(length);
+		for ( int i=0; i<length; i++ ) mix[i] += right[i];
 		float peak = Math.Max(0.001f,Math.Max(mix.Max(),-mix.Min()));
 		var pcm = new byte[mix.Length*2];
 		for ( int i = 0; i < mix.Length; i++ )

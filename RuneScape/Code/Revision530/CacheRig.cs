@@ -21,6 +21,7 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 		(51,1,48,new(2.5f,4,2.5f)), (47,9,45,new(2.5f,5,2.5f)),
 		(67,1,66,new(2.5f,4,2.5f)), (64,11,63,new(2.5f,5,2.5f))
 	];
+	public bool Human { get; private set; }
 	public int Bodies { get; private set; }
 	public (string Name, int Id)[] Clips { get; private set; }
 	readonly Dictionary<int, List<double[]>> groups = new();
@@ -85,10 +86,15 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 		// BAS describes animations, not body topology. Clothing and equipment
 		// can replace individual skin groups without changing the skeleton.
 		bool goblin = npc?.GoblinRig == true && Parts.All(p => groups.ContainsKey(p.Label) && groups.ContainsKey(p.Pivot));
-		if ( !goblin && (npc == null || !HumanRig()) )
+		Human = !goblin && npc != null && HumanRig();
+		if ( !goblin && !Human )
 		{
 			Parts.Clear();
-			int root = groups.OrderByDescending( pair => pair.Value.Count ).First().Key;
+			// Animated props collapse independent particle groups to zero scale.
+			// Keep their parent stationary so the next key never divides by that scale.
+			if ( (npc == null || npc.ObjectNpc) && groups.Count < 255 )
+				groups[-1] = [new double[3]];
+			int root = groups.ContainsKey(-1) ? -1 : groups.OrderByDescending( pair => pair.Value.Count ).First().Key;
 			Parts.Add( (root, -1, root, Vector3.Zero) );
 		}
 		Bodies = Parts.Count;
@@ -97,6 +103,15 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 			if ( Parts.Any( part => part.Label == label ) ) continue;
 			var center = Center( label );
 			int parent = Enumerable.Range( 0, Bodies ).OrderBy( i => Center( Parts[i].Label ).Distance( center ) ).First();
+			if ( Human ) parent = label switch
+			{
+				194 or 195 or 204 when Bodies > 11 && Parts[Bodies-1].Parent == 10 => Bodies-1,
+				196 or 207 or 209 when Bodies > 11 && Parts[11].Parent == 9 => 11,
+				17 or 18 or 21 or 60 => 9, 23 or 24 or 25 or 59 => 10,
+				91 or 92 => 1, 39 or 41 or 86 => 0,
+				232 or 234 or 48 => 5, 236 or 237 or 47 => 8,
+				_ => parent
+			};
 			Parts.Add( (label, parent, label, Vector3.Zero) );
 		}
 		var indices = Parts.Select( (p, i) => (p.Label, Index: (byte)i) ).ToDictionary( p => p.Label, p => p.Index );
@@ -223,6 +238,12 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 			// RT4 GlModel drops triangleInfo 2. In the old format that bit
 			// instead indicates a texture reference.
 			if ( opacity[i] == 255 || (modern && modes[i] == 2) ) continue;
+			// Flat origin markers are animation helpers, not visible body parts.
+			// Retain the vertices for pivot calculations.
+			if ( npc != null && bones[a] == bones[b] && bones[b] == bones[c] &&
+				raw[a].y == raw[b].y && raw[a].y == raw[c].y &&
+				((bones[a] == 0 && colors[i] == 61) || (bones[a] == 255 && colors[i] is 29113 or 4626)) &&
+				Math.Abs(raw[a].y) <= 10 ) continue;
 			SourceModels.Add(id);
 			Alpha.Add( opacity[i] );
 			if ( (uint)uv < textures && projections[uv] is { } project )
@@ -360,7 +381,9 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 			var origin = World( cloud[^3] );
 			var forward = (World( cloud[^2] ) - origin).Normal;
 			var up = (World( cloud[^1] ) - origin).Normal;
-			world[i] = new Transform( origin, Rotation.LookAt( forward, up ) );
+			float scale = (World(cloud[^2])-origin).Length / Math.Max(0.0001f,World(new double[]{0,0,-1}).Length);
+			var rotation = forward.IsNearlyZero() || up.IsNearlyZero() ? Rotation.Identity : Rotation.LookAt(forward,up);
+			world[i] = new Transform(origin,rotation,Math.Max(0.001f,scale));
 			local[i] = part.Parent < 0 ? world[i] : world[part.Parent].ToLocal( world[i] );
 		}
 		return local;

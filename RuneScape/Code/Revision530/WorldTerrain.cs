@@ -14,7 +14,7 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 		[0,0,128,0,128,128,64,96,32,64], [0,128,0,0,32,64,64,96,128,128],
 		[0,128,0,0,32,32,96,32,128,0,128,128]
 	];
-	static readonly int[][] Underlay =
+	internal static readonly int[][] Underlay =
 	[
 		Overlay[0], [0,128,0,0,128,0], Overlay[4],Overlay[5],Overlay[2],Overlay[3],
 		[64,128,0,128,0,0,64,0],Overlay[8],Overlay[7],Overlay[10],Overlay[9],[0,0,128,0,96,32,32,32]
@@ -101,8 +101,7 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 			bool hasOverlay = mount.Floors.Over.TryGetValue(tile.Overlay,out var top);
 			if ( (!hasOverlay || tile.Shape != 0) && mount.Floors.Under.TryGetValue(tile.Underlay,out var bottom) )
 			{
-				// Blend the four floor samples in one opaque pass so transparent
-				// overlay order cannot expose square patches at path edges.
+				// RT4 emits an opaque base and ordered material passes at shared corners.
 				var a = CornerFloor(x,y,p) ?? bottom;
 				var b = CornerFloor(x+1,y,p) ?? a;
 				var c = CornerFloor(x,y+1,p) ?? a;
@@ -113,16 +112,20 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 					Polygon(a,outline,true);
 				else
 				{
-					var layers = new[] { Key(a),Key(b),Key(c),Key(d) }.Distinct().OrderBy(k => k).ToArray();
-					Polygon(a,outline,true,layers,keys);
+					bool first = true;
+					foreach ( var layer in new[]{a,b,c,d}.DistinctBy(Key).OrderBy(Key) )
+					{
+						Polygon(layer,outline,true,!first,keys);
+						first = false;
+					}
 				}
 			}
 			if ( hasOverlay && (top.Rgb != 0xff00ff || top.Texture >= 0) ) Polygon( top,Underlay[tile.Shape],false );
 
-			void Polygon( Floors.Layer layer,int[] shape,bool blend,int[] layers = null,(int SW,int SE,int NW,int NE) keys = default )
+			void Polygon( Floors.Layer layer,int[] shape,bool blend,bool pass = false,(int SW,int SE,int NW,int NE) keys = default )
 			{
 				bool water = mount.Floors.Effects.GetValueOrDefault(layer.Texture) == 4;
-				var list = layers == null ? batch.Buffer(layer.Texture) : batch.Ground(layers);
+				var list = batch.Buffer(pass ? HdMaterial.BlendBase+layer.Texture+1 : layer.Texture);
 				var edge = blend && hasOverlay && top.Blend && top.Rgb != 0xff00ff && mount.Floors.Effects.GetValueOrDefault(top.Texture) != 4
 					? Underlay[tile.Shape] : null;
 				HdVertex Vertex( int k )
@@ -137,18 +140,12 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 						Vector3.Lerp(Blend(x,y,p),Blend(x+1,y,p),a/128f),
 						Vector3.Lerp(Blend(x,y+1,p),Blend(x+1,y+1,p),a/128f),b/128f) : Linear(layer.Rgb) );
 					float opacity = 1;
-					Vector4 weights = default;
-					if ( layers != null )
+					if ( pass )
 					{
-						float Weight( int index )
-						{
-							if ( index >= layers.Length ) return 0;
-							int key = layers[index];
-							float south = (keys.SW == key ? 128-a : 0)+(keys.SE == key ? a : 0);
-							float north = (keys.NW == key ? 128-a : 0)+(keys.NE == key ? a : 0);
-							return (south*(128-b)+north*b)/16384f;
-						}
-						weights = new(Weight(0),Weight(1),Weight(2),Weight(3));
+						int key = Key(layer);
+						float south = (keys.SW >= key ? 128-a : 0)+(keys.SE >= key ? a : 0);
+						float north = (keys.NW >= key ? 128-a : 0)+(keys.NE >= key ? a : 0);
+						opacity = (south*(128-b)+north*b)/16384f;
 					}
 					if ( water )
 					{
@@ -156,8 +153,8 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 						float depth = h-Height(u,v,-1);
 						opacity = regions[(rx,ry)].Bed == null ? 1 : Math.Clamp(depth/Math.Max(1,layer.Opacity*8),0,1);
 					}
-					return new HdVertex(Local(u,v,h),normal,new Vector2(rx*64+u,ry*64+v)*(layers != null ? 1 : water ? 0.125f : 128f/Math.Max(1,layer.Scale)),
-						new Vector4(tint.x,tint.y,tint.z,opacity)) { Mix = weights };
+					return new HdVertex(Local(u,v,h),normal,new Vector2(rx*64+u,ry*64+v)*(water ? 0.125f : 128f/Math.Max(1,layer.Scale)),
+						new Vector4(tint.x,tint.y,tint.z,opacity));
 				}
 				// A neighboring blendable overlay can cover a shared edge even if
 				// this tile has no overlay. Collect actual transformed corners.
@@ -190,6 +187,7 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 				{
 					var next = Vertex(k);
 					list.Add(first); list.Add(prev); list.Add(next);
+					if ( pass ) { prev = next; continue; }
 					if ( edge != null )
 					{
 						// Blend the shared boundary out across the complementary
@@ -202,7 +200,7 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 							for ( int j = 0; j < edge.Length; j += 2 )
 								if ( edge[j] == shape[index] && edge[j+1] == shape[index+1] ) shared = true;
 							vertex.Surface = new Vector4(rgb.x,rgb.y,rgb.z,shared ? 1 : 0);
-							vertex.UV *= (layers == null ? (float)layer.Scale : 128f)/Math.Max(1,top.Scale);
+							vertex.UV *= (float)layer.Scale/Math.Max(1,top.Scale);
 							fade.Add(vertex);
 						}
 						Edge(first,0); Edge(prev,k-2); Edge(next,k);
@@ -219,7 +217,7 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 							for ( int turn = 0; turn < tile.Rotation; turn++ ) (dx,dy) = (dy,128-dx);
 							int bit = 1 << ((dx+dy*2)>>7);
 							vertex.Surface = new Vector4(tint.x,tint.y,tint.z,(mask&bit)!=0 ? 1 : 0);
-							vertex.UV *= (layers == null ? (float)layer.Scale : 128f)/Math.Max(1,neighbor.Scale);
+							vertex.UV *= (float)layer.Scale/Math.Max(1,neighbor.Scale);
 							fade.Add(vertex);
 						}
 						Corner(first,0); Corner(prev,k-2); Corner(next,k);

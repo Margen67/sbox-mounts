@@ -53,8 +53,8 @@ internal sealed class Cache530( BaseFileSystem fs, bool music = false )
 	readonly Dictionary<int, Dictionary<int, int[]>> tables = new();
 	readonly Dictionary<(int, int), Dictionary<int, byte[]>> archives = new();
 
-	public static bool Available( BaseFileSystem fs ) => fs != null && fs.FileExists( ConfigPath ) && fs.FileExists( Root + "configs/xteas.json" ) && fs.FileExists( Root + "configs/item_configs.json" ) && fs.FileExists( Root + "configs/npc_spawns.json" ) && fs.FileExists( Prefix + "dat2" )
-		&& new[] { 0, 1, 2, 4, 5, 7, 8, 9, 16, 18, 19, 20, 26, 255 }.All( i => fs.FileExists( Prefix + "idx" + i ) );
+	public static bool Available( BaseFileSystem fs ) => fs != null && fs.FileExists( ConfigPath ) && fs.FileExists( Root + "configs/door_configs.json" ) && fs.FileExists( Root + "configs/xteas.json" ) && fs.FileExists( Root + "configs/item_configs.json" ) && fs.FileExists( Root + "configs/npc_spawns.json" ) && fs.FileExists( Prefix + "dat2" )
+		&& new[] { 0, 1, 2, 3, 4, 5, 7, 8, 9, 12, 16, 18, 19, 20, 23, 26, 255 }.All( i => fs.FileExists( Prefix + "idx" + i ) );
 
 	public byte[] Group( int index, int group, int[] key = null )
 	{
