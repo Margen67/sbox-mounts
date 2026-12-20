@@ -165,7 +165,7 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 		return model.Create();
 	}
 
-	internal static HdBatch MakeMesh( CacheRig rig, Floors floors )
+	internal static HdBatch MakeMesh( CacheRig rig, Floors floors, bool wall = false )
 	{
 		int faces = rig.Faces.Count;
 		var positions = rig.Positions;
@@ -174,7 +174,7 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 		var batch = new HdBatch();
 		// Keep cache flat faces and sharp creases. Smooth only connected
 		// triangles sharing a source vertex, including across palette seams.
-		bool Smooth(int i) => !rig.Flat[i] || rig.Textures[i]==123 && rig.SourceModels[i] is 36792 or 36794 or 36796 or 36797 or 36799;
+		bool Smooth(int i) => !rig.Flat[i] || SurfaceRules.Smooth(rig.SourceModels[i],rig.Textures[i]);
 		var normals = new Vector3[faces];
 		var adjacent = new List<int>[positions.Count];
 		for ( int i = 0; i < faces; i++ )
@@ -192,10 +192,10 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 			int texture = rig.Textures[i];
 			if ( SurfaceRules.Skip(rig.SourceModels[i]) || floors.Flipped.Contains(texture) ) continue;
 			int source = rig.SourceModels[i];
-			if ( texture==225 && source is 15265 or 15266 ) texture = -1;
+			if ( SurfaceRules.Untextured(source,texture) ) texture = -1;
 			int alpha = rig.Alpha[i];
-			if ( source==2318 ) alpha = 255-(int)((255-alpha)*0.35f);
-			if ( source==36492 && texture==91 || source==38150 && texture is 91 or 139 or 167 ) alpha = 0;
+			alpha = 255-(int)((255-alpha)*SurfaceRules.Opacity(source));
+			if ( SurfaceRules.Opaque(source,texture) ) alpha = 0;
 			int material = alpha > 0 ? HdMaterial.BlendBase+texture+1 : texture;
 			var target = batch.Buffer(material);
 			batch.Mark(material,target.Count,rig.SourceModels[i]);
@@ -228,10 +228,10 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 				if ( rig.Projected.TryGetValue(i,out var coords) ) uv = coords[j];
 				else if ( texture >= 0 && length > 0 )
 					uv = new Vector2( Vector3.Dot(Vector3.Cross(local,side),cross)/length,
-						1-Vector3.Dot(Vector3.Cross(edge,local),cross)/length );
+						Vector3.Dot(Vector3.Cross(edge,local),cross)/length );
 				target.Add( new HdVertex(point,normal,uv,tint,skin[k]) );
 			}
-			if ( source==36462 || source==36543 && texture==63 || texture==8 && source is 1570 or 1637 or 8040 or 8157 )
+			if ( wall && alpha==0 || SurfaceRules.TwoSided(source,texture) )
 				batch.ReverseFace(material);
 		}
 		batch.Stitch();

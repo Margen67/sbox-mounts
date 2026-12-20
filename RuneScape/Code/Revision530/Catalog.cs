@@ -15,6 +15,7 @@ internal sealed class CatalogEntry( int id )
 	public Dictionary<int,int> Colors;
 	public Vector3 Scale = Vector3.One, Offset;
 	public bool Contour, Mirror, Weapon, Item, Melee, Shadow = true;
+	public int RangedMax, AttackSequence;
 	public int BlockWalk = 2;
 	public int Width = 1, Length = 1, Sound = -1, Range, DelayMin, DelayMax, AttackTicks;
 	public int[] RandomSounds = [];
@@ -24,7 +25,7 @@ internal sealed class CatalogEntry( int id )
 	int linked = -1;
 	public string Category => Weapon ? "weapons" : Item ? "items" : "objects";
 	public string Path => $"{Category}/{id}";
-	public string Model => $"models/{Category}/{id / 100:D3}/{id}.vmdl";
+	public string Model => $"models/v2/{Category}/{id / 100:D3}/{id}.vmdl";
 
 	public static IEnumerable<CatalogEntry> Read( Cache530 cache )
 	{
@@ -74,6 +75,18 @@ internal sealed class CatalogEntry( int id )
 			if ( equipment.TryGetValue( item, out var row ) )
 			{
 				entry.Weapon = true;
+				if ( row.TryGetProperty("attack_anims",out var sequences) )
+					foreach ( string number in sequences.ToString().Split(',') )
+						if ( int.TryParse(number,out int clip) && clip>0 ) { entry.AttackSequence=clip; break; }
+				if ( row.TryGetProperty("weapon_interface",out var category) && int.TryParse(category.ToString(),out int style) &&
+					style is >=16 and <=19 && row.TryGetProperty("attack_speed",out var delay) &&
+					int.TryParse(delay.ToString(),out entry.AttackTicks) && entry.AttackTicks>0 )
+				{
+					int bonus = 0;
+					if ( row.TryGetProperty("bonuses",out var stats) ) int.TryParse(stats.ToString().Split(',').ElementAtOrDefault(14),out bonus);
+					// RangeSwingHandler, accurate style, level 99, no ammunition equipment slot.
+					entry.RangedMax = (int)Math.Floor(0.5+(99+3+8)*Math.Max(64,bonus+64)/640.0);
+				}
 				// WeaponInterface.WeaponInterfaces ordinals. Require an actual configured
 				// attack animation and speed, excluding projectiles and utility items.
 				entry.Melee = row.TryGetProperty( "weapon_interface", out var type ) &&

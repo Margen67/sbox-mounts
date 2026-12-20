@@ -202,6 +202,7 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 			for ( int i = 0; i < textures; i++ )
 				if ( bytes[i] != 0 ) projections[i] = new(bytes[i],normals,sizes,rotations,directions,r);
 		}
+		int firstFace = Faces.Count;
 		var raw = new Vector3[vertices];
 		var mapped = new List<(int Face,int A,int B,int C,TextureProjection Project)>();
 		int offset = Positions.Count;
@@ -238,12 +239,6 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 			// RT4 GlModel drops triangleInfo 2. In the old format that bit
 			// instead indicates a texture reference.
 			if ( opacity[i] == 255 || (modern && modes[i] == 2) ) continue;
-			// Flat origin markers are animation helpers, not visible body parts.
-			// Retain the vertices for pivot calculations.
-			if ( npc != null && bones[a] == bones[b] && bones[b] == bones[c] &&
-				raw[a].y == raw[b].y && raw[a].y == raw[c].y &&
-				((bones[a] == 0 && colors[i] == 61) || (bones[a] == 255 && colors[i] is 29113 or 4626)) &&
-				Math.Abs(raw[a].y) <= 10 ) continue;
 			SourceModels.Add(id);
 			Alpha.Add( opacity[i] );
 			if ( (uint)uv < textures && projections[uv] is { } project )
@@ -257,6 +252,8 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 			var (u,v,w) = (uint)uv < textures ? mapping[uv] : (a,b,c);
 			if ( u == v || u == w || v == w || (uint)u >= vertices || (uint)v >= vertices || (uint)w >= vertices )
 				(u,v,w) = (a,b,c);
+			if ( texture >= 0 && uv < 0 )
+				Projected[Faces.Count] = [new Vector2(0,1),new Vector2(1,1),new Vector2(0,0)];
 			Mapping.Add( (offset+u,offset+v,offset+w) );
 			int color = (npc?.Colors ?? entry?.Colors)?.GetValueOrDefault( colors[i], colors[i] ) ?? colors[i];
 			if ( !modern && texture >= 0 ) color = 127;
@@ -265,6 +262,35 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 		}
 		foreach ( var face in mapped )
 			Projected[face.Face] = face.Project.Triangle(raw[face.A],raw[face.B],raw[face.C]);
+		if ( npc == null || Faces.Count-firstFace < 5 ) return;
+		var uses = new int[vertices];
+		for ( int i=firstFace; i<Faces.Count; i++ )
+		{
+			var f = Faces[i];
+			uses[f.A-offset]++; uses[f.B-offset]++; uses[f.C-offset]++;
+		}
+		// Preserve animation pivots. Cull detached horizontal markers and the
+		// centered, tile-sized helper plane below animated object NPCs.
+		bool Corner(Vector3 p) => p.y==0 && Math.Abs(p.x)==Math.Abs(p.z) && Math.Abs(p.x) is >=62 and <=64;
+		for ( int i=Faces.Count-1; i>=firstFace; i-- )
+		{
+			var f = Faces[i];
+			int ia=f.A-offset, ib=f.B-offset, ic=f.C-offset;
+			var pa=raw[ia]; var pb=raw[ib]; var pc=raw[ic];
+			if ( pa.y!=pb.y || pa.y!=pc.y ) continue;
+			bool pivot = bones[ia]==bones[ib] && bones[ia]==bones[ic] && Math.Abs(pa.y)<=10 &&
+				((bones[ia]==0 && f.Color==61) || (bones[ia]==255 && f.Color is 29113 or 4626));
+			bool marker = uses[ia]==1 && uses[ib]==1 && uses[ic]==1 &&
+				Math.Max(pa.Distance(pb),Math.Max(pb.Distance(pc),pc.Distance(pa)))<=24 &&
+				Math.Abs(pa.x+pb.x+pc.x)<=8 && Math.Abs(pa.z+pb.z+pc.z)<=8;
+			if ( !pivot && !marker && !(Textures[i]<0 && npc.ObjectNpc && Corner(pa) && Corner(pb) && Corner(pc)) ) continue;
+			Faces.RemoveAt(i); Flat.RemoveAt(i); Alpha.RemoveAt(i); Mapping.RemoveAt(i);
+			SourceModels.RemoveAt(i); Textures.RemoveAt(i);
+			for ( int j=i; j<Faces.Count; j++ )
+				if ( Projected.Remove(j+1,out var uv) ) Projected[j]=uv;
+				else Projected.Remove(j);
+			Projected.Remove(Faces.Count);
+		}
 	}
 
 	public (int[] Durations, Transform[][] Poses) Sequence( int id, bool death )

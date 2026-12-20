@@ -9,9 +9,9 @@ internal sealed class ObjectNpcPrefab( NpcDefinition npc ) : ResourceLoader<Rune
 internal sealed class CatalogPrefab( CatalogEntry entry, bool visible ) : ResourceLoader<RuneScapeMount>
 {
 	protected override object Load() => Create( Path, entry.Title, entry.Weapon ? "Weapons" : "Objects",
-		visible ? $"mount://2009scape/{entry.Model}" : null, entry.Weapon, entry.Melee, entry.AttackTicks, entry.Animation is >= 0 and < 65535,entry.Id );
+		visible ? $"mount://2009scape/{entry.Model}" : null, entry.Weapon, entry.Melee, entry.AttackTicks, entry.Animation is >= 0 and < 65535,entry.Id,ranged:entry.RangedMax,sequence:entry.AttackSequence );
 
-	internal static PrefabFile Create( string path, string title, string group, string model, bool weapon, bool melee = false, int ticks = 0, bool animated = false,int id = -1,bool npc = false )
+	internal static PrefabFile Create( string path, string title, string group, string model, bool weapon, bool melee = false, int ticks = 0, bool animated = false,int id = -1,bool npc = false,int ranged = 0,int spell = -1,int sequence = 0 )
 	{
 		var builder = new PrefabBuilder().WithName( path )
 			.WithMetadata( "Title", title ).WithMetadata( "Group", group );
@@ -45,8 +45,11 @@ internal sealed class CatalogPrefab( CatalogEntry entry, bool visible ) : Resour
 					item.UsesAmmo = item.UsesClips = false;
 					item.DeployTime = 0.25f;
 					item.Melee = melee;
+					item.Ranged = ranged;
+					item.Spell = spell;
+					item.SequenceId = sequence;
 					item.PrimaryDelay = ticks > 0 ? ticks * 0.6f : 0.6f;
-					item.AttackDamageTags = ["melee"];
+					item.AttackDamageTags = [spell >= 0 ? "magic" : ranged>0 ? "ranged" : "melee"];
 				}
 				else
 				{
@@ -67,14 +70,17 @@ public sealed class CacheIdentity : Component
 	[Property] public bool ObjectNpc { get; set; }
 }
 
-// A shared equip pose and swing for previewing the actual worn meshes.
-// This test weapon does not implement RuneScape's attack styles.
 public sealed class TestWeapon : BaseCombatWeapon
 {
 	[Property] public ModelRenderer Pickup { get; set; }
+	[Property] public int Ranged { get; set; }
+	[Property] public int Spell { get; set; } = -1;
 	[Property] public bool Melee { get; set; }
-	float swung = 1;
-	GameObject viewMesh, grip;
+	[Property] public int SequenceId { get; set; }
+	AttackMotion motion;
+	bool attempted;
+	float swung = float.MaxValue;
+	GameObject viewMesh, grip, hands;
 
 	protected override void CreateWorldModel()
 	{
@@ -109,6 +115,7 @@ public sealed class TestWeapon : BaseCombatWeapon
 			renderer.RenderOptions.Game = false;
 			renderer.RenderOptions.Overlay = true;
 			var arms = new GameObject( go,true,"First person hands" ).AddComponent<SkinnedModelRenderer>();
+			hands = arms.GameObject;
 			arms.Model = Model.Load( "weapons/shared/first_person/v_first_person_arms_human.vmdl" );
 			arms.RenderOptions.Game = false;
 			arms.RenderOptions.Overlay = true;
@@ -126,6 +133,14 @@ public sealed class TestWeapon : BaseCombatWeapon
 
 	public override void PrimaryAttack()
 	{
+		if ( Ranged>0 || Spell>=0 )
+		{
+			Swing();
+			var target = BulletTrace(AimRay,WorldTerrain.TileSize*(Spell>=0 ? 10 : 7),3).UseHitboxes().Run();
+			int damage = Game.Random.Next((Spell>=0 ? Spell : Ranged)+1);
+			if ( target.Hit && damage>0 ) ShootBullet(target,damage*10,0);
+			return;
+		}
 		if ( !Melee ) return;
 		Swing();
 		var hit = BulletTrace( AimRay, 80, 4 ).UseHitboxes().Run();
@@ -133,21 +148,38 @@ public sealed class TestWeapon : BaseCombatWeapon
 	}
 
 	[Rpc.Broadcast]
-	void Swing() => swung = 0;
+	void Swing()
+	{
+		swung = 0;
+		if ( attempted || SequenceId<=0 || Application.IsHeadless ) return;
+		attempted = true;
+		if ( Sandbox.Mounting.Directory.Get("2009scape") is not RuneScapeMount mount ) return;
+		try { motion = new AttackMotion(mount,SequenceId); }
+		catch (Exception ex) { if ( RegionStream.Debugging ) Log.Warning($"Attack {SequenceId}: {ex.Message}"); }
+	}
 
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
 		if ( Pickup.IsValid() ) Pickup.Enabled = !IsHeld;
 		if ( !Pickup.IsValid() || !IsHeld ) return;
-		swung = Math.Min( swung + Time.Delta, 0.42f );
+		swung = Math.Min( swung + Time.Delta, motion?.Duration ?? 0.42f );
 		float swing = MathF.Sin( Math.Clamp( swung / 0.42f, 0, 1 ) * MathF.PI );
-		var pose = Rotation.FromPitch( swing * 65 ) * Rotation.FromYaw( -swing * 30 );
+		var pose = Spell>=0 ? Rotation.FromPitch(-45*swing)*Rotation.FromRoll(20*swing) :
+			Ranged>0 ? Rotation.FromPitch(-12*swing) : Rotation.FromPitch(swing*65)*Rotation.FromYaw(-swing*30);
+		var shift = new Vector3((Ranged>0 ? -6 : 5)*swing,0,3*swing);
+		if ( motion != null )
+		{
+			var sample = motion.Sample(swung);
+			pose = sample.Rotation;
+			shift = sample.Position;
+		}
+		if ( hands.IsValid() ) hands.LocalTransform = new Transform(new Vector3(8,0,-3)+shift,pose);
 		var offset = pose * -Pickup.Model.Bounds.Center;
 		if ( WorldModel.IsValid() )
 		{
 			WorldModel.LocalRotation = pose;
-			WorldModel.LocalPosition = offset;
+			WorldModel.LocalPosition = shift+offset;
 		}
 		if ( viewMesh.IsValid() )
 		{

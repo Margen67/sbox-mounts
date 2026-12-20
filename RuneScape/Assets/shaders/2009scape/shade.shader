@@ -20,19 +20,23 @@ struct PixelInput
 };
 #if ( PROGRAM == VFX_PROGRAM_VS )
 #include "sbox/vertex.slangh"
+float g_flLayer < Default( 0 ); >;
 [shader( "vertex" )] PixelInput MainVs( VertexInput v )
 {
 	PixelInput i = ProcessVertex( v );
 	i.vSurface = v.vSurface;
-	return FinalizeVertex( i );
+	i = FinalizeVertex( i );
+	i.vPositionPs.z += g_flLayer * 0.000001 * i.vPositionPs.w;
+	return i;
 }
 #endif
 #if ( PROGRAM == VFX_PROGRAM_PS )
 StaticCombo( S_ALPHA_TEST, F_ALPHA_TEST, Sys( ALL ) );
 StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
 #include "sbox/pixel.slangh"
+float4 g_vRSWater < Attribute( "RSWater" ); Default4( 0, 0, 0, 0 ); >;
 float2 g_vScroll < Default2( 0, 0 ); >;
-SamplerState g_sWrap < Filter( ANISO ); AddressU( WRAP ); AddressV( WRAP ); >;
+SamplerState g_sWrap < Filter( MIN_MAG_MIP_LINEAR ); AddressU( WRAP ); AddressV( WRAP ); >;
 CreateInputTexture2D( ColorMap, Srgb, 8, "None", "_color", ",0/,0/0", Default4( 1, 1, 1, 1 ) );
 Texture2D g_tColor < Channel( RGBA, Box( ColorMap ), Srgb ); OutputFormat( DXT5 ); SrgbRead( true ); >;
 
@@ -69,6 +73,17 @@ float4 WaterSlice( float2 uv, float frame )
 		m.Opacity *= texel.a;
 	#endif
 	m.Roughness = 1;
-	return ShadingModelStandard::Shade( i, m );
+	m.Metalness = 0;
+	m.AmbientOcclusion = 1;
+	float4 shaded = ShadingModelStandard::Shade( i, m );
+	if ( any(g_vRSWater.rgb > 0) && i.vPositionWs.z < g_vRSWater.w )
+	{
+		float distanceInWater = length(i.vPositionWs - g_vCameraPositionWs.xyz);
+		shaded.rgb = lerp(shaded.rgb, 2.0*g_vRSWater.rgb, 1.0-exp(-distanceInWater/120.0));
+	}
+	#if S_TRANSLUCENT
+		shaded.a = m.Opacity;
+	#endif
+	return shaded;
 }
 #endif
