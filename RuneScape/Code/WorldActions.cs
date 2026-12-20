@@ -6,7 +6,21 @@ public sealed partial class RegionStream
 	public static float DebugDistance { get; set; } = 320;
 	static bool debug;
 	[ConCmd("rs.debug")]
-	public static void DebugIds() => debug = !debug;
+	public static void DebugIds( string argument = null )
+	{
+		if ( !string.IsNullOrEmpty(argument) )
+		{
+			Log.Error("Usage: rs.debug (no arguments). Set label range with rs.debug_distance <units>.");
+			return;
+		}
+		if ( Game.ActiveScene?.GetAllComponents<RegionStream>().Any(s => s.Active) != true )
+		{
+			Log.Error("rs.debug requires a loaded 2009Scape map.");
+			return;
+		}
+		debug = !debug;
+		Log.Info(debug ? $"2009Scape ID labels on within {DebugDistance} units (rs.debug_distance)." : "2009Scape ID labels off.");
+	}
 
 	readonly Dictionary<PlayerController,Vector3> safe = new();
 	readonly Dictionary<PlayerController,(int X,int Y)> travel = new();

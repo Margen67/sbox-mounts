@@ -140,7 +140,15 @@ public sealed partial class RegionStream : Component
 			string path = npc.ObjectNpc ? $"entities/object_npcs/{spawn.Id}" : $"entities/npcs/{npc.Prefab}";
 			string prefab = $"mount://2009scape/{path}.prefab";
 			if ( mount.GetByPath(prefab) == null || PrefabFile.Load(prefab) == null ) continue;
-			var groundHit = Scene.Trace.Ray(position+Vector3.Up*12,position-Vector3.Up*16).WithTag("rs_ground").Run();
+			// Bridge tiles can have an invisible upper floor whose actual walking
+			// surface is a scenery mesh (for example the Grand Exchange platform).
+			var above = position+Vector3.Up*12;
+			var below = position-Vector3.Up*16;
+			var groundHit = Scene.Trace.Ray(above,below).WithTag("rs_ground").Run();
+			var platform = Scene.Trace.Ray(above,below).WithTag("rs_platform").Run();
+			if ( platform.Hit && platform.Normal.z >= 0.6f && (!groundHit.Hit ||
+				Math.Abs(platform.EndPosition.z-position.z) < Math.Abs(groundHit.EndPosition.z-position.z)) )
+				groundHit = platform;
 			if ( groundHit.Hit ) position = groundHit.EndPosition;
 			else if ( npc.Name is not ("Duck" or "Duckling" or "Drake" or "Swan") ) continue;
 			var actor = GameObject.Clone( prefab,new CloneConfig(new Transform(position)) );
@@ -341,7 +349,7 @@ public sealed partial class RegionStream : Component
 		if ( !batch.Build(builder,mount.Materials) ) return;
 		var model = builder.Create();
 		var go = attach ? parent : new GameObject(parent,true,name);
-		if ( name == "Ground" ) go.Tags.Add("rs_ground");
+		if ( !attach ) go.Tags.Add(name == "Ground" ? "rs_ground" : "rs_platform");
 		var renderer = go.AddComponent<ModelRenderer>();
 		renderer.Model = model;
 		renderer.RenderType = shadow ? ModelRenderer.ShadowRenderType.On : ModelRenderer.ShadowRenderType.Off;
