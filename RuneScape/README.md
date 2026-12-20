@@ -38,9 +38,9 @@ The origin is tile 3232,3232. Each region is 64 tiles square. The active window 
 | --- | --- |
 | `rs.teleport Varrock` | Travel to a named map |
 | `rs.teleport 50 50` or `rs.teleport 12850` | Travel by region coordinates or packed region ID |
-| `rs.debug` | Toggle object (O), NPC (N) and model (M) labels |
+| `rs.debug` | Toggle labels with no arguments on a loaded 2009Scape map. Shows object (O), NPC (N) and model (M) labels |
 | `rs.debug_distance 320` | Set label range in s&box units |
-| `rs.music_volume 0.25` | Set music volume from 0 to 1 |
+| `music_volume 0.25` | Set the built-in s&box music volume from 0 to 1 |
 | `rs.ambient_volume 0.85` | Set area sound volume from 0 to 1 |
 
 Named starts include Lumbridge, Varrock, Falador, Draynor, AlKharid, Edgeville, Camelot, Ardougne and Yanille. Travel waits for collision and searches for a clear ground-level landing near the requested tile. The use key swings openable doors and gates. Wizard Guild portals and runecrafting altar exits use their server destinations. Other scripted travel and quest checks are incomplete.
@@ -65,7 +65,7 @@ Set `rs.scale 1.1` to restore the default. The saved range is 0.1 to 5. Restart 
 * Index 16 scenery is batched by region. Models use the placement shape where available. Conditional object variants use the first visible form. Scripts, seasonal overrides and quest state are outside this implementation.
 * The [server](https://gitlab.com/2009scape/2009scape/-/tree/0fdbf323d/Server) supplies NPC placements, facing and walk flags. NPC.java supplies the default home radius and random timing. Native NPCs use s&box physics and obstruction tests for roaming. Scripted routes, special movement types, exact pathfinding, respawn timers and full server combat are incomplete. Friendly NPCs take damage and use 3 HP when their source health is absent or zero.
 * Non-weapon items are models under models/items. The weapon tab uses equipment slot 3. Test swings require a melee interface, attack speed and attack animation in the server data. Eligible weapons use a shared 80-unit melee trace with 10 Sandbox damage. Other equipment can be held without firing. The hands use a static s&box pose.
-* Compatible human and goblin skeletons use 13-body ragdolls. Other skeletons use a single body. Missing sounds are skipped. Object NPC classification is inferred from interactions, stats and movement.
+* Human skeletons are matched by anatomical skin groups across animation sets, including alternate waist and robe anchors. Compatible human and goblin skeletons use 13-body ragdolls. Other skeletons use a single body. Missing sounds are skipped. Object NPC classification is inferred from interactions, stats and movement.
 * HD model mapping includes cylindrical, planar and spherical projections. Mixed underlays use a single four-texture pass. [Garryscape](https://github.com/Margen67/Garryscape) supplies reference model and floor IDs for native s&box surfaces, non-solid parts and narrow visual seam repairs. The overrides cover selected models. Door hinges use mesh bounds. Animated scenery uses cache skin groups and static collision. Timing uses a uniform rate per sequence.
 * Water uses tagged trigger strips with native buoyancy and swimming. Shorelines and waterfowl movement use tile coverage. Combat checks direct routes and floor support. Ragdolls start from the live pose.
 * Music uses region assignments, index 6 songs, index 15 patches and the original index 14 Vorbis or index 4 synthesized samples. A partially populated client cache can lack songs and instruments. The optional server cache supplies them. Playback is a mono mix with pitch, looping, sustain and volume envelopes. Pitch bends, vibrato, tile-specific changes and some controller events are incomplete. Unavailable patches are skipped.

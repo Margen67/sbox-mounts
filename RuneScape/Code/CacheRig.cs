@@ -82,19 +82,10 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 		}
 		Clips = npc == null ? [("idle",idle)] : [("idle",idle), ("walk",npc.Mobile ? walk : -1), ("attack",npc.Melee), ("hurt",npc.Hurt), ("death",npc.Death)];
 
-		// Standard human BAS. Use only on models with all anatomical anchors.
-		if ( npc?.Bas == 4 )
-		{
-			Parts.Clear();
-			Parts.AddRange([
-				(29,-1,29,new(4,6,4)), (8,0,30,new(5,7,7)), (1,1,2,new(4,4,5)),
-				(44,0,42,new(3,3,6)), (31,3,34,new(2.5f,2.5f,7)), (45,4,32,new(4,3,2)),
-				(43,0,40,new(3,3,6)), (37,6,35,new(2.5f,2.5f,7)), (46,7,38,new(4,3,2)),
-				(20,1,21,new(2,2,5)), (19,9,17,new(2,2,6)),
-				(26,1,25,new(2,2,5)), (22,11,23,new(2,2,6))
-			]);
-		}
-		if ( (npc?.GoblinRig != true && npc?.Bas != 4) || Parts.Any( p => !groups.ContainsKey( p.Label ) || !groups.ContainsKey( p.Pivot ) ) )
+		// BAS describes animations, not body topology. Clothing and equipment
+		// can replace individual skin groups without changing the skeleton.
+		bool goblin = npc?.GoblinRig == true && Parts.All(p => groups.ContainsKey(p.Label) && groups.ContainsKey(p.Pivot));
+		if ( !goblin && (npc == null || !HumanRig()) )
 		{
 			Parts.Clear();
 			int root = groups.OrderByDescending( pair => pair.Value.Count ).First().Key;
@@ -110,6 +101,47 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 		}
 		var indices = Parts.Select( (p, i) => (p.Label, Index: (byte)i) ).ToDictionary( p => p.Label, p => p.Index );
 		for ( int i = 0; i < Skin.Count; i++ ) Skin[i] = indices[Skin[i]];
+	}
+
+	bool HumanRig()
+	{
+		int Pick( params int[] ids ) => ids.FirstOrDefault(groups.ContainsKey,-1);
+		int pelvis = Pick(29,30,86,39,41,79);
+		int chest = Pick(8,91,92);
+		int head = Pick(1,3,2);
+		int left = Pick(44,42,34,80), right = Pick(43,40,35,81);
+		int shinL = Pick(31,33,83,34,32), shinR = Pick(37,36,82,35,38);
+		int footL = Pick(45,48,232,234,77,32), footR = Pick(46,47,236,237,76,38);
+		int armL = Pick(20,18,21), armR = Pick(26,24,25);
+		int wristL = Pick(19,17,196,207,209,50), wristR = Pick(22,23,195,204,194,51);
+		// Some outfits assign group 8 to a long tabard below the waist.
+		if ( pelvis >= 0 && chest >= 0 && Center(chest).z <= Center(pelvis).z && pelvis != 86 )
+			chest = Pick(86,91,92);
+		int[] labels = [pelvis,chest,head,left,right,shinL,shinR,footL,footR,armL,armR];
+		if ( labels.Contains(-1) || labels.Distinct().Count() != labels.Length ) return false;
+
+		// Reject unrelated rigs which reuse these label numbers.
+		var hips = Center(pelvis);
+		if ( Center(head).z <= Center(chest).z || Center(chest).z <= hips.z ||
+			Center(footL).z >= Center(shinL).z || Center(footR).z >= Center(shinR).z ||
+			Center(shinL).z >= hips.z || Center(shinR).z >= hips.z ||
+			Center(armL).y >= Center(armR).y || Center(left).y >= Center(right).y ) return false;
+
+		Parts.Clear();
+		Parts.AddRange([
+			(pelvis,-1,pelvis,new(4,6,4)), (chest,0,Pick(30,29,86,pelvis),new(5,7,7)),
+			(head,1,Pick(2,3,head),new(4,4,5)),
+			(left,0,Pick(42,left),new(3,3,6)), (shinL,3,Pick(34,shinL),new(2.5f,2.5f,7)),
+			(footL,4,Pick(32,footL),new(4,3,2)),
+			(right,0,Pick(40,right),new(3,3,6)), (shinR,6,Pick(35,shinR),new(2.5f,2.5f,7)),
+			(footR,7,Pick(38,footR),new(4,3,2)),
+			(armL,1,Pick(21,60,armL),new(2,2,5)),
+			(armR,1,Pick(25,59,armR),new(2,2,5))
+		]);
+		// Leave absent forearms off the rig instead of creating phantom hitboxes.
+		if ( wristL >= 0 ) Parts.Add((wristL,9,Pick(17,wristL),new(2,2,6)));
+		if ( wristR >= 0 ) Parts.Add((wristR,10,Pick(23,wristR),new(2,2,6)));
+		return true;
 	}
 
 	void Mesh( int id, Vector3 translation )

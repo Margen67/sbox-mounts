@@ -4,12 +4,10 @@ namespace RuneScape;
 
 public sealed class RegionMusic : Component
 {
-	[ConVar("rs.music_volume",ConVarFlags.Saved,Min=0,Max=1)]
-	public static float Volume { get; set; } = 0.25f;
 	readonly Dictionary<int,int> tracks = new();
 	RuneScapeMount mount;
 	Task<byte[]> rendering;
-	SoundHandle sound;
+	SoundFile track;
 	int current = -1, requested = -1;
 
 	internal void Initialize( RuneScapeMount source )
@@ -31,7 +29,6 @@ public sealed class RegionMusic : Component
 		if ( mount == null || !Scene.Camera.IsValid() ) return;
 		var (x,y) = RegionStream.Region(Scene.Camera.WorldPosition);
 		int id = tracks.GetValueOrDefault(x*256+y,-1);
-		if ( sound.IsValid() ) sound.Volume = Volume;
 		if ( rendering != null )
 		{
 			if ( !rendering.IsCompleted ) return;
@@ -43,17 +40,17 @@ public sealed class RegionMusic : Component
 				current = id;
 				if ( task.IsCompletedSuccessfully && task.Result.Length > 0 )
 				{
-					var file = SoundFile.FromPcm($"2009scape/music/{id}.vsnd",task.Result,
+					track = SoundFile.FromPcm($"2009scape/music/{id}.vsnd",task.Result,
 						new SoundFile.PcmOptions { Channels = 1, Rate = Song530.Rate, LoopStart = 0 });
-					sound = Sound.PlayFile(file);
-					if ( sound.IsValid() ) { sound.ListenLocal = true; sound.Volume = Volume; }
+					Game.Music.Play(track,fade:0.5f,loop:true);
 				}
 			}
 		}
 		if ( id == current ) return;
-		if ( sound.IsValid() ) sound.Stop();
+		if ( track.IsValid() && Game.Music.Track == track ) Game.Music.Stop(0.5f);
+		track = null;
 		current = -1;
-		if ( id < 0 || Volume <= 0 ) return;
+		if ( id < 0 ) return;
 		requested = id;
 		rendering = Render(id);
 	}
@@ -72,7 +69,8 @@ public sealed class RegionMusic : Component
 
 	protected override void OnDisabled()
 	{
-		if ( sound.IsValid() ) sound.Stop();
+		if ( track.IsValid() && Game.Music.Track == track ) Game.Music.Stop(0.5f);
+		track = null;
 		current = -1;
 	}
 }
