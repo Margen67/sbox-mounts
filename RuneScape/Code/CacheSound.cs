@@ -218,21 +218,27 @@ internal sealed class CacheSound( int id ) : ResourceLoader<RuneScapeMount>
 	internal static byte[] Synthesize( byte[] data )
 	{
 		var r = new Buffer530( data );
-		var pcm = Array.Empty<byte>();
+		var mix = Array.Empty<double>();
 		for ( int slot = 0; slot < 10; slot++ )
 		{
 			if ( r.Peek == 0 ) { r.Skip( 1 ); continue; }
 			var (offset, samples) = Instrument( r );
-			int size = (offset + samples.Length) * 2;
-			if ( size > pcm.Length ) Array.Resize( ref pcm, size );
-			for ( int i = 0; i < samples.Length; i++ )
-			{
-				int index = (offset + i) * 2 + 1;
-				int mixed = unchecked( (sbyte)pcm[index] ) + (samples[i] >> 8);
-				pcm[index] = unchecked( (byte)Math.Clamp( mixed, -128, 127 ) );
-			}
+			int size = offset+samples.Length;
+			if ( size > mix.Length ) Array.Resize(ref mix,size);
+			for ( int i = 0; i < samples.Length; i++ ) mix[offset+i] += samples[i];
 		}
 		if ( r.Remaining != 4 ) throw new InvalidDataException( "Unexpected sound trailer" );
+		if ( mix.Length == 0 ) return [];
+		// Sum before quantization. Preserve headroom without hard clipping
+		// individual instruments or boosting quiet background noise indefinitely.
+		double gain = Math.Min(2,28500/Math.Max(1,Math.Max(mix.Max(),-mix.Min())));
+		var pcm = new byte[mix.Length*2];
+		for ( int i = 0; i < mix.Length; i++ )
+		{
+			short value = (short)(mix[i]*gain);
+			pcm[2*i] = (byte)value;
+			pcm[2*i+1] = (byte)(value>>8);
+		}
 		return pcm;
 	}
 

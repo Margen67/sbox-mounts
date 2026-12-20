@@ -392,6 +392,8 @@ internal sealed class HdTexture( Cache530 cache, Floors floors )
 
 	readonly Dictionary<int,(byte[] Rgba,byte[] Source)> images = new();
 	readonly HashSet<int> active = new();
+	public readonly Dictionary<int,Vector2> Scroll = new();
+
 	public byte[] Read( int id )
 	{
 		if ( images.TryGetValue(id,out var image) ) return image.Rgba;
@@ -407,6 +409,8 @@ internal sealed class HdTexture( Cache530 cache, Floors floors )
 		int color = r.Byte(), alpha = r.Byte();
 		r.Byte();
 		bool flip = r.Byte() == 1;
+		r.Skip(3);
+		Scroll[id] = new Vector2((sbyte)r.Byte(),(sbyte)r.Byte())*(50f/n);
 		var results = new Dictionary<(int,int),int[]>();
 		int Index( int x, int y ) => (y&(n-1))*n+(x&(n-1));
 		int[] Evaluate( int node, int channel )

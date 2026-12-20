@@ -3,15 +3,15 @@ namespace RuneScape;
 internal sealed class ObjectNpcPrefab( NpcDefinition npc ) : ResourceLoader<RuneScapeMount>
 {
 	protected override object Load() => CatalogPrefab.Create( Path, npc.Title, "Object NPCs",
-		$"mount://2009scape/{npc.Model}", false );
+		$"mount://2009scape/{npc.Model}", false, animated: true );
 }
 
 internal sealed class CatalogPrefab( CatalogEntry entry, bool visible ) : ResourceLoader<RuneScapeMount>
 {
 	protected override object Load() => Create( Path, entry.Title, entry.Weapon ? "Weapons" : "Objects",
-		visible ? $"mount://2009scape/{entry.Model}" : null, entry.Weapon, entry.Melee, entry.AttackTicks );
+		visible ? $"mount://2009scape/{entry.Model}" : null, entry.Weapon, entry.Melee, entry.AttackTicks, entry.Animation is >= 0 and < 65535 );
 
-	internal static PrefabFile Create( string path, string title, string group, string model, bool weapon, bool melee = false, int ticks = 0 )
+	internal static PrefabFile Create( string path, string title, string group, string model, bool weapon, bool melee = false, int ticks = 0, bool animated = false )
 	{
 		var builder = new PrefabBuilder().WithName( path )
 			.WithMetadata( "Title", title ).WithMetadata( "Group", group );
@@ -26,8 +26,14 @@ internal sealed class CatalogPrefab( CatalogEntry entry, bool visible ) : Resour
 			// identity without inventing a mesh or an invisible obstacle.
 			if ( model != null )
 			{
-				var renderer = root.AddComponent<ModelRenderer>();
+				ModelRenderer renderer = animated ? root.AddComponent<SkinnedModelRenderer>() : root.AddComponent<ModelRenderer>();
 				renderer.Model = Model.Load( model );
+				if ( renderer is SkinnedModelRenderer skin )
+				{
+					skin.UseAnimGraph = false;
+					skin.Sequence.Name = "idle";
+					skin.Sequence.Looping = true;
+				}
 				if ( weapon )
 				{
 					var item = root.AddComponent<TestWeapon>();

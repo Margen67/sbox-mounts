@@ -7,6 +7,8 @@ internal sealed class CatalogEntry( int id )
 {
 	public int Id => id;
 	public string Name;
+	public int Animation = -1;
+	public bool Opens;
 	public string Title => string.IsNullOrWhiteSpace( Name ) || Name == "null" ? id.ToString() : $"{id} {Name}";
 	public int[] Models = [];
 	public Dictionary<int,int> Colors;
@@ -117,7 +119,7 @@ internal sealed class CatalogEntry( int id )
 					break;
 				case 5: Models = r.Shorts( r.Byte() ); break;
 				case 2: Name = r.Text(); break;
-				case >= 30 and <= 34: r.Text(); break;
+				case >= 30 and <= 34: Opens |= r.Text() == "Open"; break;
 				case 40: Recolor( r ); break;
 				case 41:
 					Textures = new();
@@ -150,7 +152,8 @@ internal sealed class CatalogEntry( int id )
 				case 18: case 22: case 23: case 64: case 73:
 				case 82: case >= 89 and <= 91: case >= 94 and <= 97: break;
 				case 19: case 28: case 29: case 39: case 69: case 75: case 81: case 101: r.Skip( 1 ); break;
-				case 24: case 60: case 68: case 93: case 102: r.Skip( 2 ); break;
+				case 24: Animation = r.Short(); break;
+				case 60: case 68: case 93: case 102: r.Skip( 2 ); break;
 				case 99: case 100: r.Skip( 3 ); break;
 				case 249: Params( r ); break;
 				default: throw new InvalidDataException( $"Scenery {id}: opcode {op}" );

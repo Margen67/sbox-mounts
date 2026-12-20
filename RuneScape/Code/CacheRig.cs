@@ -5,9 +5,11 @@ namespace RuneScape;
 internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry entry = null )
 {
 	public readonly List<Vector3> Positions = new();
+	public readonly List<int> SourceModels = new();
 	public readonly List<byte> Alpha = new();
 	public readonly List<int> Textures = new();
 	public readonly List<(int A,int B,int C)> Mapping = new();
+	public readonly Dictionary<int,Vector2[]> Projected = new();
 	public readonly List<bool> Flat = new();
 	public readonly List<byte> Skin = new();
 	public readonly List<(int A, int B, int C, int Color)> Faces = new();
@@ -59,22 +61,18 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 					{
 						var (a,b,c,color) = Faces[i];
 						Faces[i] = (a,c,b,color);
+						if ( Projected.TryGetValue(i,out var coords) ) (coords[1],coords[2]) = (coords[2],coords[1]);
 					}
 				}
 			}
-			return;
+			if ( entry?.Animation is not (>= 0 and < 65535) ) return;
 		}
-		for ( int i = 0; i < npc.Models.Length; i++ )
+		else for ( int i = 0; i < npc.Models.Length; i++ )
 			Mesh( npc.Models[i], npc.Offsets.GetValueOrDefault( i ) );
 
 		if ( Faces.Count == 0 ) return;
-		if ( npc.ObjectNpc )
-		{
-			for ( int i = 0; i < Skin.Count; i++ ) Skin[i] = 0;
-			return;
-		}
-		int idle = -1, walk = -1;
-		if ( npc.Bas >= 0 && cache.Table( 2 )[32].Contains( npc.Bas ) )
+		int idle = entry?.Animation ?? -1, walk = -1;
+		if ( npc?.Bas >= 0 && cache.Table( 2 )[32].Contains( npc.Bas ) )
 		{
 			var set = cache.File( 2, 32, npc.Bas );
 			// Revision 530 stores the idle/walk pair last, after optional
@@ -82,11 +80,21 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 			if ( set.Remaining >= 6 ) set.Skip( set.Remaining - 6 );
 			if ( set.Remaining == 6 && set.Byte() == 1 ) { idle = set.Short(); walk = set.Short(); }
 		}
-		Clips = [("idle",idle), ("walk",npc.Mobile ? walk : -1), ("attack",npc.Melee), ("hurt",npc.Hurt), ("death",npc.Death)];
+		Clips = npc == null ? [("idle",idle)] : [("idle",idle), ("walk",npc.Mobile ? walk : -1), ("attack",npc.Melee), ("hurt",npc.Hurt), ("death",npc.Death)];
 
-		// Only the Lumbridge rig has authored joint anchors. Other NPCs use
-		// a single physics body with their cache skin groups as child bones.
-		if ( !npc.GoblinRig || Parts.Any( p => !groups.ContainsKey( p.Label ) || !groups.ContainsKey( p.Pivot ) ) )
+		// Standard human BAS. Use only on models with all anatomical anchors.
+		if ( npc?.Bas == 4 )
+		{
+			Parts.Clear();
+			Parts.AddRange([
+				(29,-1,29,new(4,6,4)), (8,0,30,new(5,7,7)), (1,1,2,new(4,4,5)),
+				(44,0,42,new(3,3,6)), (31,3,34,new(2.5f,2.5f,7)), (45,4,32,new(4,3,2)),
+				(43,0,40,new(3,3,6)), (37,6,35,new(2.5f,2.5f,7)), (46,7,38,new(4,3,2)),
+				(20,1,21,new(2,2,5)), (19,9,17,new(2,2,6)),
+				(26,1,25,new(2,2,5)), (22,11,23,new(2,2,6))
+			]);
+		}
+		if ( (npc?.GoblinRig != true && npc?.Bas != 4) || Parts.Any( p => !groups.ContainsKey( p.Label ) || !groups.ContainsKey( p.Pivot ) ) )
 		{
 			Parts.Clear();
 			int root = groups.OrderByDescending( pair => pair.Value.Count ).First().Key;
@@ -136,19 +144,33 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 		if ( !modern ) TextureTriangles();
 		Buffer530[] axes = [new( r.Take( dx ) ), new( r.Take( dy ) ), new( r.Take( dz ) )];
 		if ( modern ) TextureTriangles();
+		var projections = new TextureProjection[textures];
+		int complex = modern ? bytes.Take(textures).Count(t => t != 0) : 0;
+		if ( complex > 0 )
+		{
+			var normals = new Buffer530(r.Take(6*complex));
+			var sizes = new Buffer530(r.Take(6*complex));
+			var rotations = new Buffer530(r.Take(complex));
+			var directions = new Buffer530(r.Take(complex));
+			for ( int i = 0; i < textures; i++ )
+				if ( bytes[i] != 0 ) projections[i] = new(bytes[i],normals,sizes,rotations,directions,r);
+		}
+		var raw = new Vector3[vertices];
+		var mapped = new List<(int Face,int A,int B,int C,TextureProjection Project)>();
 		int offset = Positions.Count;
 		double[] point = [translation.x,translation.y,translation.z];
 		for ( int v = 0; v < vertices; v++ )
 		{
 			for ( int i = 0; i < 3; i++ )
 				if ( (mask[v] & (1 << i)) != 0 ) point[i] += axes[i].Smart();
-			if ( npc != null )
+			if ( npc != null || entry?.Animation is >= 0 and < 65535 )
 			{
 				if ( !groups.TryGetValue( bones[v], out var group ) ) groups[bones[v]] = group = new();
 				group.Add( point.ToArray() );
 			}
+			raw[v] = new((float)point[0],(float)point[1],(float)point[2]);
 			Positions.Add( World( point ) );
-			Skin.Add( npc == null ? (byte)0 : bones[v] );
+			Skin.Add( npc == null && entry?.Animation is not (>= 0 and < 65535) ? (byte)0 : bones[v] );
 		}
 		int a = 0, b = 0, c = 0, last = 0;
 		for ( int i = 0; i < faces; i++ )
@@ -169,8 +191,16 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 			// RT4 GlModel drops triangleInfo 2. In the old format that bit
 			// instead indicates a texture reference.
 			if ( opacity[i] == 255 || (modern && modes[i] == 2) ) continue;
+			SourceModels.Add(id);
 			Alpha.Add( opacity[i] );
-			Textures.Add( entry?.Textures?.GetValueOrDefault(texture,texture) ?? texture );
+			if ( (uint)uv < textures && projections[uv] is { } project )
+			{
+				project.Include(raw[a]);
+				project.Include(raw[b]);
+				project.Include(raw[c]);
+				mapped.Add((Faces.Count,a,b,c,project));
+			}
+			Textures.Add( (npc?.Textures ?? entry?.Textures)?.GetValueOrDefault(texture,texture) ?? texture );
 			var (u,v,w) = (uint)uv < textures ? mapping[uv] : (a,b,c);
 			if ( u == v || u == w || v == w || (uint)u >= vertices || (uint)v >= vertices || (uint)w >= vertices )
 				(u,v,w) = (a,b,c);
@@ -180,6 +210,8 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 			Faces.Add( (a + offset, b + offset, c + offset, color) );
 			Flat.Add( (modes[i] & 1) != 0 );
 		}
+		foreach ( var face in mapped )
+			Projected[face.Face] = face.Project.Triangle(raw[face.A],raw[face.B],raw[face.C]);
 	}
 
 	public (int[] Durations, Transform[][] Poses) Sequence( int id, bool death )
@@ -187,7 +219,8 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 		var r = cache.File( 20, id >> 7, id & 127 );
 		for ( int op = r.Byte(); op != 1; op = r.Byte() )
 		{
-			if ( op is 6 or 7 ) r.Skip( 2 );
+			if ( op == 3 ) r.Skip(r.Byte());
+			else if ( op is 2 or 6 or 7 ) r.Skip( 2 );
 			else if ( op is 5 or 8 or 9 or 10 or 11 ) r.Skip( 1 );
 			else if ( op is not (4 or 14 or 15 or 16) ) throw new InvalidDataException( $"Sequence opcode {op}" );
 		}

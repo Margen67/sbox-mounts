@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string] $Sbox,
     [string] $Cache = "$HOME\2009scape\cache\runescape",
+    [string] $MusicCache = "$PSScriptRoot\..\..\2009scape\Server\data\cache",
     [string] $Configs = "$PSScriptRoot\..\..\2009scape\Server\data\configs"
 )
 
@@ -9,6 +10,9 @@ $root = (Resolve-Path -LiteralPath $Sbox).Path
 $targets = @{
     cache = (Resolve-Path -LiteralPath $Cache).Path
     configs = (Resolve-Path -LiteralPath $Configs).Path
+}
+if (Test-Path -LiteralPath (Join-Path ${MusicCache} 'main_file_cache.idx14')) {
+    $targets.music = (Resolve-Path -LiteralPath ${MusicCache}).Path
 }
 if (!(Test-Path -LiteralPath "$root\sbox.exe" -PathType Leaf)) {
     throw "Supply the sbox installation directory containing sbox.exe"
