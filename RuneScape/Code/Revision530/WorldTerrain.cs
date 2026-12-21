@@ -99,6 +99,14 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 		[2,-21,3,3,-21,4,4,-21,0], [3,-11,0,3,2,-11,2,-15,-11,2,1,-15]
 	];
 
+	// RT4 SceneGraph.overlayEdgeLookup. A third flag adds a midpoint to the fan.
+	static readonly int[] EdgeLookup = [1,1,1,1,4,1,1,5,6,1,5,0,7,0,4,1,7,2,1,1,6,1,1,3,6,1,7,0,0,6,7,0,1,7,6,1,1,1,5,4,3,2,1,1,0,4,1,5];
+	static readonly bool[][] Exclude =
+	[
+		[true,true,true], [false,false], [false,true], [true,false],
+		[false,true,true], [true,false,true], [false,true,false], [true,false,false]
+	];
+
 	static int Key( Floors.Layer layer ) => ((layer.Texture+1)<<16) + layer.Scale;
 
 	public void Ground( HdBatch batch,HdBatch liquid,int p )
@@ -239,35 +247,41 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 						adjacent[other.Overlay] = mask | adjacent.GetValueOrDefault(other.Overlay);
 					}
 				}
-				if ( !pass && edge != null )
+				HdVertex Control(int index)
 				{
-					var fade = batch.Buffer(HdMaterial.BlendBase+top.Texture+1);
-					foreach ( int index in FadeTriangles[tile.Shape] )
-					{
-						int a=index>=0 ? edge[index*2] : (-1-index)%5*32;
-						int b=index>=0 ? edge[index*2+1] : (-1-index)/5*32;
-						for ( int turn=0; turn<tile.Rotation; turn++ ) (a,b)=(b,128-a);
-						fade.Add(FadeVertex(top,a,b,index>=0));
-					}
+					int a=index>=0 ? edge[index*2] : (-1-index)%5*32;
+					int b=index>=0 ? edge[index*2+1] : (-1-index)/5*32;
+					for ( int turn=0; turn<tile.Rotation; turn++ ) (a,b)=(b,128-a);
+					return FadeVertex(top,a,b,index>=0);
 				}
-				// Adjacent overlays fade to a transparent tile center. On partial
-				// tiles restrict the falloff to the uncovered polygon.
-				if ( adjacent!=null && !hasOverlay )
+				// The shared edge may be covered only up to its midpoint. Corner
+				// interpolation alone produces hard triangles at partial shores.
+				void Fan(int id,int mask,Vector3 a,Vector3 b,Vector3 c)
 				{
-					foreach ( var (id,mask) in adjacent )
+					var neighbor = mount.Floors.Over[id];
+					var fade = batch.Buffer(HdMaterial.OverlayBase+neighbor.Texture+1);
+					var center = FadeVertex(neighbor,64,64,false);
+					HdVertex Corner(int i) => FadeVertex(neighbor,i%2*128,i/2*128,(mask&(1<<i))!=0);
+					void Edge(int u,int v,int dx,int dy,int side)
 					{
-						var neighbor=mount.Floors.Over[id];
-						var fade=batch.Buffer(HdMaterial.BlendBase+neighbor.Texture+1);
-						var center=FadeVertex(neighbor,64,64,false);
-						HdVertex Corner(int i) => FadeVertex(neighbor,i%2*128,i/2*128,(mask&(1<<i))!=0);
-						int[] order=[3,2,0,1,3];
-						for(int i=0;i<4;i++)
+						if ( (mask&((1<<u)|(1<<v)))==0 ) return;
+						var other = Tile(x+dx,y+dy,p);
+						var flags = Exclude[other.Overlay==id ? EdgeLookup[other.Shape*4+((other.Rotation+side)&3)] : 0];
+						var start = Corner(u);
+						var end = Corner(v);
+						if ( flags.Length==2 )
+							ProjectFade(fade,a,b,c,center,start,end);
+						else
 						{
-							if ((mask&((1<<order[i])|(1<<order[i+1])))==0) continue;
-							fade.Add(center); fade.Add(Corner(order[i])); fade.Add(Corner(order[i+1]));
+							var mid = FadeVertex(neighbor,64+64*dx,64+64*dy,!flags[2]);
+							if ( start.Surface.w>0 || mid.Surface.w>0 ) ProjectFade(fade,a,b,c,center,start,mid);
+							if ( end.Surface.w>0 || mid.Surface.w>0 ) ProjectFade(fade,a,b,c,center,mid,end);
 						}
 					}
-					adjacent=null;
+					Edge(3,2,0,1,2);
+					Edge(2,0,-1,0,3);
+					Edge(0,1,0,-1,0);
+					Edge(1,3,1,0,1);
 				}
 				var first = Vertex(0);
 				var prev = Vertex(2);
@@ -275,31 +289,79 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 				{
 					var next = Vertex(k);
 					list.Add(first); list.Add(prev); list.Add(next);
-					if ( pass ) { prev = next; continue; }
-					if ( adjacent != null )
-					foreach ( var (id,mask) in adjacent )
+					if ( water )
 					{
-						var neighbor = mount.Floors.Over[id];
-						var tint = mount.Floors.Modulate(neighbor.Texture,Linear(neighbor.Rgb));
-						var fade = batch.Buffer(HdMaterial.BlendBase+neighbor.Texture+1);
-						void Corner( HdVertex vertex,int index )
-						{
-							int dx = shape[index], dy = shape[index+1];
-							for ( int turn = 0; turn < tile.Rotation; turn++ ) (dx,dy) = (dy,128-dx);
-							float south = ((mask&1)!=0 ? 128-dx : 0)+((mask&2)!=0 ? dx : 0);
-							float north = ((mask&4)!=0 ? 128-dx : 0)+((mask&8)!=0 ? dx : 0);
-							float coverage = (south*(128-dy)+north*dy)/16384f;
-							vertex.Surface = new Vector4(tint.x,tint.y,tint.z,coverage);
-							vertex.UV *= (float)layer.Scale/Math.Max(1,neighbor.Scale);
-							fade.Add(vertex);
-						}
-						Corner(first,0); Corner(prev,k-2); Corner(next,k);
+						HdVertex Below(HdVertex v) { v.Normal = -v.Normal; return v; }
+						list.Add(Below(next)); list.Add(Below(prev)); list.Add(Below(first));
 					}
-					if ( !water ) batch.Collision(first.Position,prev.Position,next.Position,
-						SurfaceRules.Floor(layer.Texture));
+					if ( pass ) { prev = next; continue; }
+					if ( edge != null )
+					{
+						var fade = batch.Buffer(HdMaterial.OverlayBase+top.Texture+1);
+						var controls = FadeTriangles[tile.Shape];
+						for ( int n=0; n<controls.Length; n+=3 )
+							ProjectFade(fade,first.Position,prev.Position,next.Position,
+								Control(controls[n]),Control(controls[n+1]),Control(controls[n+2]));
+					}
+					if ( adjacent != null )
+						foreach ( var (id,mask) in adjacent ) Fan(id,mask,first.Position,prev.Position,next.Position);
+					if ( !water ) batch.Collision(first.Position,prev.Position,next.Position,SurfaceRules.Floor(layer.Texture));
 					prev = next;
 				}
 			}
+		}
+	}
+
+	// Clip each RT4 fade to the actual terrain fan. Bilinear heights put
+	// controls above or below the rendered plane on steep, twisted tiles.
+	static void ProjectFade(List<HdVertex> output,Vector3 a,Vector3 b,Vector3 c,HdVertex x,HdVertex y,HdVertex z)
+	{
+		var normal = Vector3.Cross(b-a,c-a);
+		if ( Math.Abs(normal.z)<0.0001f ) return;
+		Span<HdVertex> scratch = stackalloc HdVertex[16];
+		scratch[0]=x;
+		scratch[1]=y;
+		scratch[2]=z;
+		int count=3, start=0;
+		for ( int edge=0; edge<3; edge++ )
+		{
+			var from = edge==0 ? a : edge==1 ? b : c;
+			var to = edge==0 ? b : edge==1 ? c : a;
+			float Side(Vector3 p) => Vector3.Cross(to-from,p-from).z*Math.Sign(normal.z);
+			int dest=8-start, next=0;
+			var prev=scratch[start+count-1];
+			float last=Side(prev.Position);
+			for ( int i=0; i<count; i++ )
+			{
+				var cur=scratch[start+i];
+				float value=Side(cur.Position);
+				if ( value*last<0 )
+				{
+					float t=last/(last-value);
+					scratch[dest+next++]=new HdVertex(Vector3.Lerp(prev.Position,cur.Position,t),
+						Vector3.Lerp(prev.Normal,cur.Normal,t).Normal,Vector2.Lerp(prev.UV,cur.UV,t),
+						prev.Surface+(cur.Surface-prev.Surface)*t);
+				}
+				if ( value>=0 ) scratch[dest+next++]=cur;
+				prev=cur;
+				last=value;
+			}
+			if ( next<3 ) return;
+			start=dest;
+			count=next;
+		}
+		for ( int i=start; i<start+count; i++ )
+		{
+			ref var p=ref scratch[i].Position;
+			p.z-=Vector3.Dot(p-a,normal)/normal.z;
+		}
+		for ( int i=2; i<count; i++ )
+		{
+			if ( Vector3.Cross(scratch[start+i-1].Position-scratch[start].Position,
+				scratch[start+i].Position-scratch[start].Position).LengthSquared<0.00001f ) continue;
+			output.Add(scratch[start]);
+			output.Add(scratch[start+i-1]);
+			output.Add(scratch[start+i]);
 		}
 	}
 }

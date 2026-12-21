@@ -10,7 +10,7 @@ internal sealed class CatalogEntry( int id )
 	public int Animation = -1;
 	public bool Opens;
 	public readonly List<string> Actions = new();
-	public string Title => string.IsNullOrWhiteSpace( Name ) || Name == "null" ? id.ToString() : $"{id} {Name}";
+	public string Title => string.IsNullOrWhiteSpace( Name ) || Name == "null" ? id.ToString("D5") : $"{id:D5} {Name}";
 	public int[] Models = [];
 	public Dictionary<int,int> Colors;
 	public Vector3 Scale = Vector3.One, Offset;
@@ -24,8 +24,8 @@ internal sealed class CatalogEntry( int id )
 	public int[] Variants;
 	int linked = -1;
 	public string Category => Weapon ? "weapons" : Item ? "items" : "objects";
-	public string Path => $"{Category}/{id}";
-	public string Model => $"models/v2/{Category}/{id / 100:D3}/{id}.vmdl";
+	public string Path => $"{Category}/{id:D5}";
+	public string Model => $"models/{Category}/{id:D5}.vmdl";
 
 	public static IEnumerable<CatalogEntry> Read( Cache530 cache )
 	{

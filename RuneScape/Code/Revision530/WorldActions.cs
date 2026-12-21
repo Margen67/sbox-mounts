@@ -72,7 +72,7 @@ public sealed partial class RegionStream
 	}
 
 	[ConCmd("rs.teleport")]
-	public static void Teleport( string region, int y = -1 )
+	public static void Teleport( string region, int y = -1, int plane = 0 )
 	{
 		var scene = Game.ActiveScene;
 		var stream = scene?.GetAllComponents<RegionStream>().FirstOrDefault();
@@ -82,15 +82,26 @@ public sealed partial class RegionStream
 		else if ( int.TryParse(region,out int x) && x >= 0 && x <= 65535 )
 		{
 			if ( y < 0 ) (x,y) = (x>>8,x&255);
-			if ( x <= 255 && y <= 255 ) stream.Go(player,(x*64+32,y*64+32));
+			if ( (uint)plane > 3 || x >= 16384 || y >= 16384 ) { Log.Warning("Invalid tile or floor"); return; }
+			if ( x <= 255 && y <= 255 ) stream.Go(player,(x*64+32,y*64+32),plane);
+			else stream.Go(player,(x,y),plane);
 		}
-		else Log.Info("rs.teleport Lumbridge | rs.teleport 50 50 | rs.teleport 12850");
+		else Log.Info("rs.teleport Lumbridge | rs.teleport 50 50 | rs.teleport 12850 | rs.teleport 3218 3283 [floor]");
 	}
 
 	internal void Go( PlayerController player,(int X,int Y) dest,int plane = 0 )
 	{
 		if ( reader.Region($"m{dest.X>>6}_{dest.Y>>6}") < 0 ) { Log.Warning("Missing region"); return; }
 		travel[player] = (dest.X,dest.Y,plane);
+		var key = (dest.X>>6,dest.Y>>6);
+		if ( Ready(key) ) UpdateTravel();
+		else
+		{
+			var z = regions.GetValueOrDefault(key)?.Tiles[plane,dest.X&63,dest.Y&63].Height ?? plane*240;
+			safe[player] = player.WorldPosition = WorldTerrain.Origin(key.Item1,key.Item2)+WorldTerrain.Local((dest.X&63)+0.5f,(dest.Y&63)+0.5f,z);
+			if ( player.Body.IsValid() ) player.Body.Velocity = Vector3.Zero;
+			player.Transform.ClearInterpolation();
+		}
 		refresh = 0;
 	}
 
@@ -188,7 +199,7 @@ public sealed partial class RegionStream
 	{
 		if ( !Scene.Camera.IsValid() || Screen.Height < 16 || Screen.Width < 1 ) return;
 		var camera = Scene.Camera;
-
+		if ( !Debugging && !Input.MouseCursorVisible && (sign == null || signTime) && !idScreen.IsValid() ) return;
 		var ids = filters.Split(',');
 		bool Show(string id) => ids.Contains("all") || ids.Contains(id);
 		var draws = new List<(string Text,Vector2 Position,Color Tint)>();
@@ -214,6 +225,8 @@ public sealed partial class RegionStream
 					label.Style.PointerEvents = Sandbox.UI.PointerEvents.None;
 					label.Style.FontFamily = "Arial";
 					label.Style.FontWeight = 700;
+					label.Style.TextStrokeWidth = 2;
+					label.Style.TextStrokeColor = Color.Black;
 					label.Style.TextAlign = Sandbox.UI.TextAlign.Center;
 					captions.Add(label);
 				}
@@ -237,6 +250,8 @@ public sealed partial class RegionStream
 			if ( camera.WorldPosition.Distance(pos) > DebugDistance ) return;
 			var screen = camera.BBoxToScreenPixels(new BBox(pos-1,pos+1),out var visible).Center;
 			if ( !visible || screen.x < 0 || screen.y < 0 || screen.x >= Screen.Width || screen.y >= Screen.Height ) return;
+			var sight = Scene.Trace.Ray(camera.WorldPosition,pos).WithoutTags("trigger","player").Run();
+			if ( sight.Hit && sight.EndPosition.Distance(pos) > WorldTerrain.TileSize*0.5f ) return;
 			int width = Math.Max(1,(int)(Screen.Width/180));
 			int columns = Math.Clamp((text.Length*8+179)/180,1,width);
 			int x = Math.Clamp((int)screen.x/180,0,width-columns), y = (int)screen.y/16;
@@ -256,12 +271,11 @@ public sealed partial class RegionStream
 			if ( camera.WorldPosition.Distance(pos) > DebugDistance ) return;
 			var screen = camera.BBoxToScreenPixels(new BBox(pos-1,pos+1),out bool visible).Center;
 			if ( !visible ) return;
-			if ( !npc.ObjectNpc && npc.Name is not (null or "null" or "") ) Print(npc.Name,screen,Color.Yellow);
 			string label = Show("npcs") || (npc.ObjectNpc && Show("entities")) ? $"N {Named(npc.Id,npc.Name)}" : "";
 			if ( Show("models") ) label += $" M {string.Join(",",npc.Models)}";
 			if ( label.Length > 0 ) Label(pos+Vector3.Up*12,label);
 		}
-		foreach ( var npc in Scene.GetAllComponents<RuneNpc>() )
+		if ( Debugging ) foreach ( var npc in Scene.GetAllComponents<RuneNpc>() )
 			if ( mount.Npcs.TryGetValue(npc.DefinitionId,out var definition) )
 				Actor(npc.WorldPosition+Vector3.Up*(npc.EyeHeight+10),definition);
 		if ( Debugging )

@@ -167,7 +167,7 @@ internal sealed class HdTexture( Cache530 cache, Floors floors )
 	public static byte[] Water()
 	{
 		var p = Permutation(8);
-		var output = new byte[64*64*64*4];
+		var output = new byte[64*66*64*4];
 		int gain = (int)(Math.Pow(0.5,-0.1)*4096);
 		for ( int z = 0; z < 64; z++ )
 		for ( int y = 0; y < 64; y++ )
@@ -196,9 +196,16 @@ internal sealed class HdTexture( Cache530 cache, Floors floors )
 				total += octave == 0 ? signal : weight*signal>>12;
 				if ( octave != 0 ) weight = gain*weight>>12;
 			}
-			int value = Math.Clamp(total>>4,0,255), index = ((z*64+y)*64+x)*4;
+			int value = Math.Clamp(total>>4,0,255), index = ((z*66+y+1)*64+x)*4;
 			output[index] = output[index+1] = output[index+2] = (byte)(value*3>>5);
 			output[index+3] = (byte)(value>>2);
+		}
+		// Wrap both ends of each frame without sampling the next slice.
+		const int row = 64*4;
+		for ( int i=0; i<output.Length; i+=66*row )
+		{
+			Array.Copy(output,i+64*row,output,i,row);
+			Array.Copy(output,i+row,output,i+65*row,row);
 		}
 		return output;
 	}

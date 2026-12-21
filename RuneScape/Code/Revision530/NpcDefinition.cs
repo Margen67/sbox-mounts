@@ -6,8 +6,8 @@ internal sealed class NpcDefinition( int id )
 {
 	public int Id => id;
 	public string Name = $"NPC {id}";
-	public string Model => $"models/v2/npcs/{Id / 100:D2}/{Id}.vmdl";
-	public string Prefab => Id.ToString( "D4" );
+	public string Model => $"models/npcs/{Id:D5}.vmdl";
+	public string Prefab => Id.ToString( "D5" );
 	public int[] Models = [];
 	public int[] Children = [];
 	public Dictionary<int,int> Colors = new(), Textures = new();
@@ -101,8 +101,8 @@ internal sealed class NpcDefinition( int id )
 				}
 			}
 			npc.Mobile = hasWalk && walks.GetValueOrDefault( npc.Id, (npc.movementFlags & 2) != 0 );
-			npc.ObjectNpc = npc.Name == "Fishing spot" || !npc.Attack && !npc.talk && !npc.stats &&
-				(npc.resourceAction || (!npc.Mobile && npc.Bas < 0));
+			npc.ObjectNpc = !npc.Attack && !npc.Aggressive && npc.Melee < 0 && !npc.talk && !npc.stats &&
+				(npc.Name == "Fishing spot" || npc.resourceAction || (!npc.Mobile && npc.Bas < 0));
 		}
 		return all;
 	}

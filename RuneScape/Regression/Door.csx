@@ -10,6 +10,17 @@ pc.WorldPosition=cam.WorldPosition;
 for(int i=0;i<4;i++)scene.GameTick(1f/60);
 
 for(int i=0;i<240;i++){scene.GameTick(1f/60);await Task.Delay(24);}
+// The railing keeps its weapon collision and ignores both player movement tags.
+var rail=new GameObject(true,"Rail test");
+rail.Tags.Add("rs_passable");
+rail.WorldPosition=Vector3.Up*10000;
+rail.AddComponent<BoxCollider>().Scale=10;
+scene.GameTick(1f/60);
+var trace=scene.Trace.Ray(rail.WorldPosition-Vector3.Forward*20,rail.WorldPosition+Vector3.Forward*20);
+if(trace.WithCollisionRules("player").Run().Hit || trace.WithCollisionRules("playercontroller").Run().Hit ||
+   trace.Run().GameObject!=rail || trace.Radius(3).Run().GameObject!=rail)
+    throw new Exception("Railing movement or weapon collision failed");
+rail.Destroy();
 var doors=scene.GetAllObjects(true).Where(o=>o.Name.EndsWith(" Door") && o.GetComponent<Component.IPressable>()!=null).ToArray();
 var door=doors.First(o=>o.Name.StartsWith("36846 "));
 var pos=door.WorldPosition;

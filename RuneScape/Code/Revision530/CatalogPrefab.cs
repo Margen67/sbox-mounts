@@ -80,13 +80,37 @@ public sealed class TestWeapon : BaseCombatWeapon
 	AttackMotion motion;
 	bool attempted;
 	float swung = float.MaxValue;
-	GameObject viewMesh, grip, hands;
+	SkinnedModelRenderer arms;
+	SkinnedModelRenderer posedBody;
+	bool posing;
+	Vector3? socket;
+
+	Vector3 FindSocket()
+	{
+		// The equipped mesh is authored around a gap in the bind-pose fist.
+		float unit = WorldTerrain.Unit;
+		var center = new Vector3(0,-32,84)*unit;
+		var points = Pickup.Model.GetVertices().Select(v=>v.Position)
+			.Where(p=>Math.Abs(p.x)<16*unit && Math.Abs(p.y-center.y)<6*unit && Math.Abs(p.z-center.z)<7*unit)
+			.Distinct().OrderBy(p=>p.x).ToArray();
+		float widest = 5*unit;
+		for ( int i=1; i<points.Length; i++ )
+		{
+			float low = points[i-1].x, high = points[i].x;
+			if ( low>0 || high<0 || high-low<=widest ) continue;
+			widest = high-low;
+			var rim = points.Where(p=>p.x==low || p.x==high).ToArray();
+			center = BBox.FromPoints(rim).Center;
+		}
+		return center;
+	}
 
 	protected override void CreateWorldModel()
 	{
 		base.CreateWorldModel();
 		if ( WorldModel.IsValid() || Application.IsHeadless || !HolderRenderer.IsValid() ) return;
-		var hand = HolderRenderer.GetBoneObject( HoldBone ) ?? HolderRenderer.GameObject;
+		var hand = HolderRenderer.GetBoneObject("hold_R") ?? HolderRenderer.GetBoneObject(HoldBone);
+		if ( !hand.IsValid() ) return;
 		WorldModel = MakeModel( hand, false );
 	}
 
@@ -103,7 +127,7 @@ public sealed class TestWeapon : BaseCombatWeapon
 		var mesh = go;
 		if ( firstPerson )
 		{
-			viewMesh = mesh = new GameObject( go, true, "Held mesh" );
+			mesh = new GameObject( go, true, "Held mesh" );
 			mesh.Flags |= GameObjectFlags.NotSaved | GameObjectFlags.NotNetworked;
 		}
 		var renderer = mesh.AddComponent<ModelRenderer>();
@@ -112,11 +136,12 @@ public sealed class TestWeapon : BaseCombatWeapon
 		{
 			go.Flags |= GameObjectFlags.Absolute;
 			go.Tags.Add( "firstperson", "viewmodel" );
+			renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
 			renderer.RenderOptions.Game = false;
 			renderer.RenderOptions.Overlay = true;
-			var arms = new GameObject( go,true,"First person hands" ).AddComponent<SkinnedModelRenderer>();
-			hands = arms.GameObject;
+			arms = new GameObject( go,true,"First person hands" ).AddComponent<SkinnedModelRenderer>();
 			arms.Model = Model.Load( "weapons/shared/first_person/v_first_person_arms_human.vmdl" );
+			arms.RenderType = ModelRenderer.ShadowRenderType.Off;
 			arms.RenderOptions.Game = false;
 			arms.RenderOptions.Overlay = true;
 			arms.UseAnimGraph = false;
@@ -124,9 +149,12 @@ public sealed class TestWeapon : BaseCombatWeapon
 			arms.PlaybackRate = 0;
 			arms.CreateBoneObjects = true;
 			arms.LocalPosition = new Vector3(8,0,-3);
-			grip = arms.GetBoneObject("hold_R");
+			var grip = arms.GetBoneObject("hold_R");
+			if ( grip.IsValid() ) mesh.SetParent(grip,false);
 		}
-		mesh.LocalPosition = -Pickup.Model.Bounds.Center;
+		// The finger row follows local Z on hold_R. Native handles run along X.
+		mesh.LocalRotation = Rotation.FromPitch(-90);
+		mesh.LocalPosition = mesh.LocalRotation * -(socket ??= FindSocket());
 		go.Enabled = true;
 		return go;
 	}
@@ -162,30 +190,31 @@ public sealed class TestWeapon : BaseCombatWeapon
 	{
 		base.OnUpdate();
 		if ( Pickup.IsValid() ) Pickup.Enabled = !IsHeld;
-		if ( !Pickup.IsValid() || !IsHeld ) return;
-		swung = Math.Min( swung + Time.Delta, motion?.Duration ?? 0.42f );
-		float swing = MathF.Sin( Math.Clamp( swung / 0.42f, 0, 1 ) * MathF.PI );
-		var pose = Spell>=0 ? Rotation.FromPitch(-45*swing)*Rotation.FromRoll(20*swing) :
-			Ranged>0 ? Rotation.FromPitch(-12*swing) : Rotation.FromPitch(swing*65)*Rotation.FromYaw(-swing*30);
-		var shift = new Vector3((Ranged>0 ? -6 : 5)*swing,0,3*swing);
-		if ( motion != null )
+		if ( !Pickup.IsValid() || !IsHeld || motion == null || swung>=motion.Duration )
 		{
-			var sample = motion.Sample(swung);
-			pose = sample.Rotation;
-			shift = sample.Position;
+			ReleasePose();
+			return;
 		}
-		if ( hands.IsValid() ) hands.LocalTransform = new Transform(new Vector3(8,0,-3)+shift,pose);
-		var offset = pose * -Pickup.Model.Bounds.Center;
-		if ( WorldModel.IsValid() )
-		{
-			WorldModel.LocalRotation = pose;
-			WorldModel.LocalPosition = shift+offset;
-		}
-		if ( viewMesh.IsValid() )
-		{
-			var hand = grip.IsValid() ? viewMesh.Parent.WorldTransform.PointToLocal(grip.WorldPosition) : new Vector3(19,-3,-7);
-			var position = hand + offset;
-			viewMesh.LocalTransform = new Transform( position, pose );
-		}
+		if ( posedBody != HolderRenderer ) ReleasePose();
+		posedBody = HolderRenderer;
+		posing = true;
+		motion.Apply(HolderRenderer,swung);
+		motion.Apply(arms,swung);
+		swung += Time.Delta;
+	}
+
+	void ReleasePose()
+	{
+		if ( !posing ) return;
+		if ( posedBody.IsValid() ) posedBody.ClearPhysicsBones();
+		if ( arms.IsValid() ) arms.ClearPhysicsBones();
+		posedBody = null;
+		posing = false;
+	}
+
+	protected override void OnDisabled()
+	{
+		ReleasePose();
+		base.OnDisabled();
 	}
 }
