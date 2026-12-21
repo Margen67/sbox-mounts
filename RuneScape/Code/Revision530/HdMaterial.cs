@@ -2,8 +2,9 @@ namespace RuneScape;
 
 internal sealed class HdMaterial( Cache530 cache, Floors floors )
 {
-	public const int BlendBase = 65536, GroundBase = 131072;
+	public const int BlendBase = 65536, OverlayBase = 131072, GroundBase = 196608;
 	Texture water;
+	readonly System.Collections.Concurrent.ConcurrentDictionary<int,byte> resident = new();
 	readonly HdTexture textures = new( cache,floors );
 	readonly System.Collections.Concurrent.ConcurrentDictionary<int,(byte[] Pixels,Vector2 Scroll)> prepared = new();
 
@@ -13,7 +14,7 @@ internal sealed class HdMaterial( Cache530 cache, Floors floors )
 		var decoder = new HdTexture(reader,floors);
 		foreach ( int id in ids.Distinct() )
 		{
-			if ( !floors.Sizes.ContainsKey(id) || prepared.ContainsKey(id) ) continue;
+			if ( !floors.Sizes.ContainsKey(id) || resident.ContainsKey(id) || prepared.ContainsKey(id) ) continue;
 			try { prepared.TryAdd(id,(decoder.Read(id),decoder.Scroll[id])); }
 			catch ( Exception e ) { Log.Warning($"Texture {id} prefetch: {e.Message}"); }
 		}
@@ -25,15 +26,15 @@ internal sealed class HdMaterial( Cache530 cache, Floors floors )
 		if ( materials.TryGetValue( id, out var result ) ) return result;
 		int key = id;
 		bool ground = id>=GroundBase, fade = !ground && id>=BlendBase;
-		if ( ground || fade ) id -= (ground ? GroundBase : BlendBase)+1;
-		var mat = Material.Create( $"2009scape/v2/surface_{key}.vmat", "shaders/2009scape/shade.shader" );
+		if ( ground || fade ) id -= (ground ? GroundBase : id>=OverlayBase ? OverlayBase : BlendBase)+1;
+		var mat = Material.Create( $"2009scape/surface_{key}.vmat", "shaders/2009scape/shade.shader" );
 		mat.SetFeature( "F_RENDER_BACKFACES", 0 );
 		mat.Attributes.Set( "NeedsLightProbe", true );
 		mat.Attributes.Set( "UsesBakedLightingFromProbe", true );
 		if ( fade )
 		{
 			mat.SetFeature("F_TRANSLUCENT",1);
-			mat.Set("g_flLayer",1f);
+			mat.Set("g_flLayer",key>=OverlayBase ? 2f : 1f);
 		}
 		Texture color = Texture.White;
 		if ( id >= 0 && floors.Sizes.TryGetValue( id, out int size ) )
@@ -42,18 +43,19 @@ internal sealed class HdMaterial( Cache530 cache, Floors floors )
 			{
 				if ( !images.TryGetValue(id,out var resource) )
 				{
-					if ( !prepared.TryGetValue(id,out var image) )
+					if ( !prepared.TryRemove(id,out var image) )
 						image = (textures.Read(id),textures.Scroll[id]);
 					resource = (Texture.Create(size,size).WithData(image.Pixels).WithMips().Finish(),image.Scroll);
 					images[id] = resource;
+					resident.TryAdd(id,0);
 				}
 				mat.Set("g_vScroll",resource.Scroll);
 				color = resource.Color;
 				if ( floors.Effects[id] == 4 )
 				{
 					mat.SetFeature( "F_TRANSLUCENT", 1 );
-					mat.Set("g_flWater",1f);
-					water ??= Texture.Create(64,4096).WithData(HdTexture.Water()).Finish();
+					mat.SetFeature("F_WATER_SURFACE",1);
+					water ??= Texture.Create(64,4224).WithData(HdTexture.Water()).Finish();
 					mat.Set( "g_tRidged",water );
 				}
 				else if ( !fade && !ground && !floors.Opaque.Contains(id) ) mat.SetFeature( "F_ALPHA_TEST", 1 );
@@ -97,7 +99,7 @@ internal sealed partial class HdBatch
 	public IEnumerable<int> TextureIds()
 	{
 		foreach ( int id in buffers.Keys )
-			if ( id >= 0 ) yield return id >= HdMaterial.GroundBase ? id-HdMaterial.GroundBase-1 : id >= HdMaterial.BlendBase ? id-HdMaterial.BlendBase-1 : id;
+			if ( id >= 0 ) yield return id >= HdMaterial.GroundBase ? id-HdMaterial.GroundBase-1 : id >= HdMaterial.OverlayBase ? id-HdMaterial.OverlayBase-1 : id >= HdMaterial.BlendBase ? id-HdMaterial.BlendBase-1 : id;
 	}
 
 	readonly Dictionary<int,List<HdVertex>> buffers = new();
@@ -128,7 +130,8 @@ internal sealed partial class HdBatch
 	public void Mark( int material,int start,int model )
 	{
 		int texture = material >= HdMaterial.BlendBase ? material-HdMaterial.BlendBase-1 : material;
-		byte surface = SurfaceRules.Collides(model,texture) ? SurfaceRules.Model(model) : byte.MaxValue;
+		byte surface = !SurfaceRules.Solid(model) ? byte.MaxValue :
+			SurfaceRules.Separate(model,texture) ? SurfaceRules.Secondary(model) : SurfaceRules.Model(model);
 		if ( SurfaceRules.Caps(model) != null || SurfaceRules.BaseHeight(model) > 0 || SurfaceRules.Underside(model) > 0 )
 		{
 			if ( !repair.TryGetValue(model,out var faces) ) repair[model] = faces = new();
@@ -215,6 +218,23 @@ internal sealed partial class HdBatch
 	}
 
 	readonly List<byte> surfaces = new();
+	static readonly Sandbox.Diagnostics.ProfileScope cook = new("RS collision");
+	public Model CollisionModel { get; private set; }
+	public void Cook()
+	{
+		if ( Points.Count == 0 ) return;
+		using var scope = cook.Start();
+		var model = Model.Builder;
+		AddCollision(model);
+		CollisionModel = model.Create();
+		Points.Clear();
+		Points.TrimExcess();
+		Indices.Clear();
+		Indices.TrimExcess();
+		surfaces.Clear();
+		surfaces.TrimExcess();
+	}
+
 	public void AddCollision( ModelBuilder model )
 	{
 		foreach ( var name in new[] { "default","wood","metal","grass","dirt","glass","fabric","ceramic" } )
@@ -238,15 +258,32 @@ internal sealed partial class HdBatch
 		foreach ( var (id,list) in buffers.OrderBy(pair=>pair.Key) )
 		{
 			if ( list.Count == 0 ) continue;
-			var vertices = list.ToArray();
+			// Consecutive triangle fans reuse most vertices. Compact in place
+			// without merging UV, colour, normal or skin seams.
 			var indices = new int[list.Count];
-			var box = new BBox(vertices[0].Position,vertices[0].Position);
-			for ( int i=0; i<vertices.Length; i++ )
+			var box = new BBox(list[0].Position,list[0].Position);
+			int count = 0;
+			for ( int i=0; i<list.Count; i++ )
 			{
-				indices[i] = i;
-				box = box.AddPoint(vertices[i].Position);
+				var v = list[i];
+				int match = -1;
+				for ( int j=count-1; j>=0 && j>=count-4; j-- )
+				{
+					var other = list[j];
+					if ( other.Position.Equals(v.Position) && other.Normal.Equals(v.Normal) &&
+						other.UV.Equals(v.UV) && other.Surface.Equals(v.Surface) &&
+						other.Tangent.Equals(v.Tangent) && other.Bones.Equals(v.Bones) && other.Weights.Equals(v.Weights) )
+					{ match = j; break; }
+				}
+				if ( match<0 )
+				{
+					list[match=count++] = v;
+					box = box.AddPoint(v.Position);
+				}
+				indices[i] = match;
 			}
-			uploads.Add((id,vertices,indices,box));
+			list.RemoveRange(count,list.Count-count);
+			uploads.Add((id,list.ToArray(),indices,box));
 			list.Clear();
 			list.TrimExcess();
 		}
@@ -265,7 +302,6 @@ internal sealed partial class HdBatch
 			size += vertices.Length+1024;
 			if ( size >= 60000 ) { size = 0; yield return 0; }
 		}
-		if ( Points.Count != 0 ) AddCollision(model);
 		uploads.Clear();
 	}
 	public bool HasBuffers => uploads.Count > 0;

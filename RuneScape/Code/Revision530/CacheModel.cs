@@ -29,6 +29,10 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 		if ( rig.Faces.Count == 0 ) return null;
 		var model = Model.Builder.WithName( Path );
 		var bounds = BBox.FromPoints( rig.Positions );
+		// Bounds in inches, with a bulk density allowing for empty space.
+		var size = bounds.Size;
+		float mass = Math.Clamp(size.x*size.y*size.z*0.004f,0.05f,10000f);
+		model.WithMass(mass);
 		if ( rig.Clips == null )
 		{
 			MakeMesh( rig, Host.Floors ).Build( model, Host.Materials, bounds );
@@ -71,7 +75,7 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 			bones[i] = new ModelBuilder.Bone( name, p < 0 ? null : bones[p].Name, bind[i].Position, Rotation.Identity ) { Bounds = boneBounds[i] };
 			if ( !actor || i >= rig.Bodies ) continue;
 			hitboxes.AddBox( $"hit_{name}", name, new BBox( center - half, center + half ) ).WithSurface( "flesh" );
-			var body = model.AddBody( i < 2 ? 5f : 1.5f, flesh, name ).SetBindPose( bind[i] ).SetDamping( 0.1f, 0.6f );
+			var body = model.AddBody( mass * (i < 2 ? 5f : 1.5f) / (Math.Min(2,rig.Bodies)*5f + Math.Max(0,rig.Bodies-2)*1.5f), flesh, name ).SetBindPose( bind[i] ).SetDamping( 0.1f, 0.6f );
 			body.AddBox( half, new Transform( center ) );
 			if ( p < 0 ) continue;
 			var anchor = bind[p].ToLocal(bind[i]);
@@ -92,12 +96,10 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 			}
 		}
 		model.AddBones( bones );
-		model.WithMass( 26.5f );
 
 		// Include animated poses in culling bounds. The source mesh can be a
 		// small part positioned well away from its bind-space origin.
 		var animationBounds = bounds;
-		bool hasIdle = false;
 		foreach ( var (name, sequence) in rig.Clips )
 		{
 			if ( name == "death" || sequence is < 0 or >= 65535 ) continue;
@@ -115,7 +117,6 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 				}
 				stride = Math.Max(1,stride);
 				float rate = 50f/stride;
-				if ( name == "idle" ) hasIdle = true;
 				var world = new Transform[count];
 				foreach ( var pose in poses )
 				{
@@ -134,7 +135,7 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 					var next = poses[(frame+1)%poses.Length];
 					for ( int t = 0; t < ticks[frame]; t+=stride )
 					{
-						if ( !Interpolate || ticks[frame] >= 50 || t == 0 || (frame+1 == poses.Length && name is not ("idle" or "walk")) )
+						if ( !Interpolate )
 						{
 							animation.AddFrame(pose);
 							continue;
@@ -150,16 +151,6 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 			{
 				Log.Warning( $"Model {id}, sequence {sequence}: {e.Message}" );
 			}
-		}
-		if ( !hasIdle )
-		{
-			var rest = new Transform[count];
-			for ( int i = 0; i < count; i++ )
-			{
-				int parent = rig.Parts[i].Parent;
-				rest[i] = parent < 0 ? bind[i] : bind[parent].ToLocal( bind[i] );
-			}
-			model.AddAnimation( "idle", 1 ).WithLooping( true ).AddFrame( rest );
 		}
 		MakeMesh( rig, Host.Floors ).Build( model, Host.Materials, animationBounds );
 		return model.Create();
@@ -220,7 +211,7 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 					var sum = Vector3.Zero;
 					foreach ( int other in adjacent[k] )
 						if ( Vector3.Dot( normal, normals[other] ) >= 0.5f ) sum += normals[other];
-					if ( !sum.IsNearlyZero() ) normal = sum.Normal;
+					if ( !sum.IsNearlyZero() ) normal = (normal + sum.Normal*1.5f).Normal;
 				}
 				var point = positions[k];
 				var local = point-positions[u];

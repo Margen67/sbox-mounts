@@ -81,6 +81,12 @@ public sealed partial class RegionStream : Component
 		mount = Sandbox.Mounting.Directory.Get( "2009scape" ) as RuneScapeMount;
 		if ( mount == null || !mount.IsMounted ) { Enabled = false; return; }
 		reader = mount.Maps;
+		var current = Scene.PhysicsWorld.CollisionRules;
+		var rules = new Sandbox.Physics.CollisionRules { Defaults = new(current.Defaults), Pairs = new(current.Pairs) };
+		rules.Pairs[("rs_passable","player")] = Sandbox.Physics.CollisionRules.Result.Ignore;
+		rules.Pairs[("rs_passable","playercontroller")] = Sandbox.Physics.CollisionRules.Result.Ignore;
+		rules.Clean();
+		Scene.PhysicsWorld.SetCollisionRules(rules);
 		GameObject.AddComponent<RegionMusic>().Initialize(mount);
 		var lighting = new GameObject( GameObject,true,"RT4 environment" );
 		sun = lighting.AddComponent<DirectionalLight>();
@@ -133,9 +139,11 @@ public sealed partial class RegionStream : Component
 		}
 		if ( regions.GetValueOrDefault(center) is { } data )
 		{
+			if ( environment != center ) waterDirty = true;
 			environment = center;
 			var tint = Rgb(data.Sun);
 			sun.WorldRotation = Rotation.LookAt( -data.Direction.Normal );
+			Scene.RenderAttributes.Set("RSSun",data.Direction.Normal);
 			sun.LightColor = tint*data.Diffuse;
 			ambient.Color = tint*data.Ambient;
 			fog.Color = Rgb(data.Fog);
@@ -154,33 +162,72 @@ public sealed partial class RegionStream : Component
 
 	static Color Rgb( int value ) => new( (value>>16&255)/255f,(value>>8&255)/255f,(value&255)/255f );
 
+	[ConVar("rs.cursed", ConVarFlags.Saved)]
+	public static bool Cursed { get; set; }
+	[ConVar("rs.filtered_opacity", ConVarFlags.Saved, Min=0, Max=1)]
+	public static float FilteredOpacity { get; set; } = 1;
+	[ConVar("rs.nearest_opacity", ConVarFlags.Saved, Min=0, Max=1)]
+	public static float NearestOpacity { get; set; } = 0.25f;
+
+	bool waterDirty = true;
+	Texture waterField;
+	const int FieldSize = 192;
+	readonly byte[] waterPixels = new byte[FieldSize*FieldSize*16];
+
+	void UpdateWaterField()
+	{
+		if ( !waterDirty || environment is not { } center ) return;
+		waterDirty = false;
+		Array.Clear(waterPixels);
+		int left = center.Item1-1, bottom = center.Item2-1;
+		for ( int a=0; a<3; a++ )
+		for ( int b=0; b<3; b++ )
+		{
+			if ( regions.GetValueOrDefault((left+a,bottom+b)) is not { } area ) continue;
+			for ( int x=0; x<64; x++ )
+			for ( int y=0; y<64; y++ )
+			{
+				var tile = area.Tiles[0,x,y];
+				if ( !Water(tile) ) continue;
+				var pixel = waterPixels.AsSpan(((b*64+y)*FieldSize+a*64+x)*16,16);
+				BitConverter.TryWriteBytes(pixel,tile.Height*WorldTerrain.Unit);
+				BitConverter.TryWriteBytes(pixel[4..],(area.Bed?[x,y].Height ?? tile.Height-512)*WorldTerrain.Unit);
+				BitConverter.TryWriteBytes(pixel[8..],(float)mount.Floors.Over[tile.Overlay].WaterColor);
+				BitConverter.TryWriteBytes(pixel[12..],1f);
+			}
+		}
+		if ( waterField == null )
+			waterField = Texture.Create(FieldSize,FieldSize,ImageFormat.RGBA32323232F).WithData(waterPixels).Finish();
+		else waterField.Update(waterPixels);
+		Scene.RenderAttributes.Set("RSWaterField",waterField);
+		Scene.RenderAttributes.Set("RSWaterGrid",new Vector4(3232-left*64,3232-bottom*64,1/WorldTerrain.TileSize,FieldSize));
+	}
+
+	protected override void OnPreRender()
+	{
+		if ( reader != null && !Application.IsHeadless ) DrawLabels();
+	}
+
+	static readonly Sandbox.Diagnostics.ProfileScope streaming = new("RS streaming");
+
 	protected override void OnUpdate()
 	{
 		if ( reader == null ) return;
+		using var profile = streaming.Start();
 		if ( refresh ) UpdateRegions();
 		Pump();
 		UpdateTravel();
 		if ( !Application.IsHeadless && Scene.Camera.IsValid() )
 		{
-			var eye = Scene.Camera.WorldPosition;
-			Vector4 water = default;
-			if ( WaterAt(eye) is float level && eye.z<level )
-			{
-				var key = Region(eye);
-				var local = (eye-WorldTerrain.Origin(key.Item1,key.Item2))/WorldTerrain.TileSize;
-				var tile = regions[key].Tiles[0,Math.Clamp((int)local.y,0,63),Math.Clamp((int)-local.x,0,63)];
-				var tint = WorldTerrain.Linear(mount.Floors.Over[tile.Overlay].WaterColor);
-				water = new Vector4(tint.x,tint.y,tint.z,level);
-			}
-			Scene.RenderAttributes.Set("RSWater",water);
-			DrawLabels();
+			UpdateWaterField();
+			Scene.RenderAttributes.Set("RSTextureMix",new Vector2(FilteredOpacity,Cursed ? NearestOpacity : 0));
 		}
 
 		for ( int i = 0; i < 2 && pending.Count != 0; i++ )
 		{
 			var (parent,spawn,position) = pending.Dequeue();
 			if ( actors.ContainsKey(spawn) || !parent.IsValid() || !mount.Npcs.TryGetValue(spawn.Id,out var npc) ) continue;
-			string path = npc.ObjectNpc ? $"entities/object_npcs/{spawn.Id}" : $"entities/npcs/{npc.Prefab}";
+			string path = npc.ObjectNpc ? $"entities/object_npcs/{npc.Prefab}" : $"entities/npcs/{npc.Prefab}";
 			string prefab = $"mount://2009scape/{path}.prefab";
 			if ( mount.GetByPath(prefab) == null || PrefabFile.Load(prefab) == null ) continue;
 			// Bridge tiles can have an invisible upper floor whose actual walking
@@ -195,6 +242,15 @@ public sealed partial class RegionStream : Component
 			if ( npc.Name == "Fishing spot" && WaterAt(position) is float surface ) position = position.WithZ(surface);
 			else if ( groundHit.Hit ) position = groundHit.EndPosition;
 			else if ( npc.Name is not ("Duck" or "Duckling" or "Drake" or "Swan") ) continue;
+			if ( !npc.ObjectNpc && npc.Name is not ("Duck" or "Duckling" or "Drake" or "Swan") )
+			{
+				var model = Model.Load($"mount://2009scape/{npc.Model}");
+				if ( !model.IsValid() || model.IsError ) continue;
+				var size = model.Bounds.Size;
+				float radius = npc.GoblinRig ? 12*RuneNpc.Size : Math.Clamp(Math.Min(size.x,size.y)*0.35f,4,128);
+				float height = npc.GoblinRig ? 48*RuneNpc.Size : Math.Clamp(size.z,8,512);
+				if ( !Landing(ref position,radius,height) ) continue;
+			}
 			var actor = GameObject.Clone( prefab,new CloneConfig(new Transform(position)) );
 			if ( !actor.IsValid() ) continue;
 			if ( npc.ObjectNpc && actor.GetComponent<Rigidbody>() is { } body ) body.MotionEnabled = false;
@@ -214,9 +270,28 @@ public sealed partial class RegionStream : Component
 		}
 	}
 
+	bool Landing(ref Vector3 pos,float radius,float height)
+	{
+		for ( int ring=0; ring<=2; ring++ )
+		for ( int step=0; step<(ring==0 ? 1 : 8); step++ )
+		{
+			var test = pos+Rotation.FromYaw(45*step).Forward*(ring*WorldTerrain.TileSize);
+			var floor = Scene.Trace.Ray(test+Vector3.Up*12,test-Vector3.Up*24).WithAnyTags("rs_ground","rs_platform").Run();
+			if ( !floor.Hit || floor.Normal.z<0.65f ) continue;
+			var feet = floor.EndPosition;
+			if ( WaterAt(feet) is float level && level>feet.z ) continue;
+			var box = new BBox(new Vector3(-radius,-radius,0),new Vector3(radius,radius,height-2));
+			var check = Scene.Trace.Ray(feet+Vector3.Up*2,feet+Vector3.Up).Size(box).WithoutTags("trigger","rs_ground").Run();
+			if ( check.Hit || check.StartedSolid ) continue;
+			pos = feet;
+			return true;
+		}
+		return false;
+	}
+
 	sealed class Prepared
 	{
-		public readonly HdBatch Ground = new(), Liquid = new(), Scenery = new(), Decor = new();
+		public readonly HdBatch Ground = new(), Liquid = new(), Scenery = new(), Decor = new(), Passable = new();
 		public readonly List<(Vector3 Position,CatalogEntry Entry,string Models,int[] Textures,(int X,int Y,int Plane) Tile)> Labels = new();
 		public readonly List<(CatalogEntry Entry,Vector3 Origin)> Sounds = new();
 		public readonly List<(CatalogEntry Entry,Vector3 Origin,Rotation Rotation,HdBatch Mesh,bool Solid,(int X,int Y,int Plane) Tile,int Angle,int Shape)> Dynamic = new();
@@ -233,6 +308,7 @@ public sealed partial class RegionStream : Component
 			if ( !task.IsCompleted ) continue;
 			reading.Remove(key);
 			if ( task.IsFaulted ) Log.Warning($"Region {key}: {task.Exception.GetBaseException().Message}");
+			waterDirty = true;
 			regions[key] = task.IsCompletedSuccessfully ? task.Result : null;
 		}
 		if ( integration != null )
@@ -284,6 +360,7 @@ public sealed partial class RegionStream : Component
 
 	Prepared Prepare( int x,int y,Dictionary<(int,int),RegionData> snapshot )
 	{
+		using var profile = Sandbox.Diagnostics.ProfileScope.Open("RS prepare");
 		var reader = mount.Reader();
 		var parts = new Dictionary<(int,int,bool),HdBatch>();
 		var area = snapshot[(x,y)];
@@ -322,7 +399,7 @@ public sealed partial class RegionStream : Component
 			}
 			result.Labels.Add((origin,obj,ids,mesh.TextureIds().ToArray(),tile));
 			float Contour( Vector3 pos ) => (terrain.Height(pos.y/WorldTerrain.TileSize,-pos.x/WorldTerrain.TileSize,loc.Plane)-h)*WorldTerrain.Unit;
-			bool solid = loc.Shape switch
+			bool solid = SurfaceRules.Passable(source) || loc.Shape switch
 			{
 				22 => obj.BlockWalk == 1,
 				>=4 and <=8 => false,
@@ -342,7 +419,7 @@ public sealed partial class RegionStream : Component
 				}
 				else
 				{
-					var batch = obj.Shadow ? scenery : decor;
+					var batch = SurfaceRules.Passable(source) ? result.Passable : obj.Shadow ? scenery : decor;
 					batch.Place(mesh,placed,rot,solid,mirror,obj.Contour || SurfaceRules.Contour(source) ? Contour : null,SurfaceFor(obj));
 					batch.RecordPlacement(result.Labels.Count-1);
 				}
@@ -350,13 +427,19 @@ public sealed partial class RegionStream : Component
 			Place(loc.Angle+(loc.Shape == 7 ? 2 : 0),loc.Shape==2);
 			if ( loc.Shape is 2 or 8 ) Place(loc.Angle+(loc.Shape==2 ? 1 : 2),false);
 		}
-		var textureIds = result.Ground.TextureIds().Concat(result.Liquid.TextureIds()).Concat(scenery.TextureIds()).Concat(decor.TextureIds())
+		var textureIds = result.Passable.TextureIds().Concat(result.Ground.TextureIds()).Concat(result.Liquid.TextureIds()).Concat(scenery.TextureIds()).Concat(decor.TextureIds())
 			.Concat(result.Dynamic.SelectMany(item => item.Mesh.TextureIds()));
 		mount.Materials.Prepare(reader,textureIds);
 		result.Ground.PrepareBuffers();
 		result.Liquid.PrepareBuffers();
 		scenery.PrepareBuffers();
 		decor.PrepareBuffers();
+		result.Passable.PrepareBuffers();
+		result.Passable.Cook();
+		result.Ground.Cook();
+		scenery.Cook();
+		decor.Cook();
+		foreach ( var item in result.Dynamic ) item.Mesh.Cook();
 		return result;
 	}
 
@@ -373,6 +456,7 @@ public sealed partial class RegionStream : Component
 		yield return 0;
 		foreach ( int step in Upload(root,data.Decor,"Non-shadow scenery",false) ) yield return step;
 		yield return 0;
+		foreach ( int step in Upload(root,data.Passable,"Railings",true) ) yield return step;
 		foreach ( int step in Upload(root,data.Liquid,"Water surface",false) ) yield return step;
 		AddWater(root,area);
 		foreach ( var (obj,origin) in data.Sounds )
@@ -388,6 +472,7 @@ public sealed partial class RegionStream : Component
 			var go = new GameObject(root,true,obj.Title);
 			go.LocalPosition = origin;
 			go.LocalRotation = rotation;
+			if ( SurfaceRules.Passable(obj.Shapes?.GetValueOrDefault(shape,-1) ?? obj.Models.FirstOrDefault()) ) go.Tags.Add("rs_passable");
 			bool animated = obj.Animation is >= 0 and < 65535 && obj.Models.Length > 0;
 			string path = $"mount://2009scape/{obj.Model}";
 			var model = animated && mount.GetByPath(path) != null ? Model.Load(path) : null;
@@ -398,12 +483,7 @@ public sealed partial class RegionStream : Component
 				renderer.UseAnimGraph = false;
 				renderer.Sequence.Name = "idle";
 				renderer.Sequence.Looping = true;
-				if ( solid && mesh.Indices.Count > 0 )
-				{
-					var builder = Model.Builder.WithName(obj.Title);
-					mesh.AddCollision(builder);
-					go.AddComponent<ModelCollider>().Model = builder.Create();
-				}
+				if ( solid && mesh.CollisionModel != null ) go.AddComponent<ModelCollider>().Model = mesh.CollisionModel;
 			}
 			else Build(go,mesh,obj.Title,obj.Shadow,attach:true);
 			if ( IsDoor(obj) || obj.Actions.Count > 0 || Portals.ContainsKey(obj.Id) || Special.ContainsKey(tile) )
@@ -452,18 +532,20 @@ public sealed partial class RegionStream : Component
 		var go = attach ? parent : new GameObject(parent,true,name);
 		if ( batch.Placements.Count>0 )
 			picks[go] = (integrating,batch.Placements.Select(p=>p.End).ToArray(),batch.Placements.Select(p=>p.Label).ToArray());
+		if ( name == "Railings" ) go.Tags.Add("rs_passable");
 		if ( !attach ) go.Tags.Add(name == "Ground" ? "rs_ground" : "rs_platform");
 		var renderer = go.AddComponent<ModelRenderer>();
 		renderer.Model = model;
 		renderer.RenderType = shadow ? ModelRenderer.ShadowRenderType.On : ModelRenderer.ShadowRenderType.Off;
-		if ( batch.Indices.Count == 0 ) return;
+		if ( batch.CollisionModel == null && batch.Indices.Count == 0 ) return;
 		var collider = go.AddComponent<ModelCollider>();
-		collider.Model = model;
+		collider.Model = batch.CollisionModel ?? model;
 		collider.Static = true;
 	}
 
 	protected override void OnDestroy()
 	{
+		waterField?.Dispose();
 		foreach ( var actor in actors.Values ) if ( actor.IsValid() ) actor.Destroy();
 	}
 }

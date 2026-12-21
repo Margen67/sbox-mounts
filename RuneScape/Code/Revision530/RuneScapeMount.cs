@@ -83,7 +83,7 @@ public sealed class RuneScapeMount : BaseGameMount
 				Objects.Add( entry.Id,entry );
 				foreach ( int sound in entry.RandomSounds.Append(entry.Sound) )
 					if ( sound >= 0 && reader.Table(4).ContainsKey(sound) && sounds.Add(sound) )
-						context.Add( ResourceType.Sound,$"sounds/v2/{sound}.vsnd",new CacheSound(sound) );
+						context.Add( ResourceType.Sound,$"sounds/{sound:D5}.vsnd",new CacheSound(sound) );
 			}
 			var entity = new CatalogPrefab( entry, visible );
 			entity.Tags.Add( entry.Weapon ? "weapon" : "item" );
@@ -93,7 +93,7 @@ public sealed class RuneScapeMount : BaseGameMount
 		foreach ( int id in models.Keys )
 		{
 			if ( Empty.Contains( id ) ) continue;
-			context.Add( ResourceType.Model, $"models/v2/parts/{id / 100:D3}/{id}.vmdl", new CacheModel( id ) );
+			context.Add( ResourceType.Model, $"models/parts/{id:D5}.vmdl", new CacheModel( id ) );
 			props++;
 		}
 		foreach ( var definition in definitions.Values )
@@ -104,23 +104,18 @@ public sealed class RuneScapeMount : BaseGameMount
 			{
 				var item = new ObjectNpcPrefab( definition );
 				item.Tags.Add( "item" );
-				context.Add( ResourceType.PrefabFile, $"entities/object_npcs/{definition.Id}.prefab", item );
+				context.Add( ResourceType.PrefabFile, $"entities/object_npcs/{definition.Prefab}.prefab", item );
 				objectNpcs++;
 				continue;
 			}
 			foreach ( int sound in definition.Audio )
 			{
 				if ( sound > 0 && reader.Table( 4 ).ContainsKey( sound ) && sounds.Add( sound ) )
-					context.Add( ResourceType.Sound, $"sounds/v2/{sound}.vsnd", new CacheSound( sound ) );
+					context.Add( ResourceType.Sound, $"sounds/{sound:D5}.vsnd", new CacheSound( sound ) );
 			}
 			var prefab = new NpcPrefab( definition );
 			prefab.Tags.Add( "npc" );
 			context.Add( ResourceType.PrefabFile, $"entities/npcs/{definition.Prefab}.prefab", prefab );
-			if ( definition.Id < 1000 )
-			{
-				var alias = new NpcPrefab( definition ) { Flags = ResourceFlags.DeveloperOnly };
-				context.Add( ResourceType.PrefabFile,$"entities/npcs/{definition.Id}.prefab",alias );
-			}
 			actors++;
 		}
 		Log.Info( $"Loaded {definitions.Count} definitions: {actors} NPCs, {objectNpcs} object NPCs, {scenery} objects, {items} item models, {weapons} weapons and {props} props" );
@@ -173,7 +168,7 @@ internal sealed class NpcPrefab( NpcDefinition definition ) : ResourceLoader<Run
 			collider.Center = Vector3.Up * (height / 2);
 			collider.Scale = new Vector3( radius * 2, radius * 2, height );
 			var mover = root.AddComponent<Rigidbody>();
-			mover.MassOverride = Math.Clamp( radius * height * 0.14f, 80, 800 );
+			mover.MassOverride = Math.Clamp( MathF.PI * radius * radius * height * 0.004f, 0.05f, 10000f );
 			mover.EnableImpactDamage = false;
 			mover.Locking = new PhysicsLock { Pitch = true, Roll = true };
 			var agent = root.AddComponent<NavMeshAgent>();

@@ -108,25 +108,35 @@ internal sealed class Cache530( BaseFileSystem fs, bool music = false )
 		int expanded = input.Int();
 		if ( expanded is < 0 or > 33554432 || size < 0 || size > input.Remaining )
 			throw new InvalidDataException( "Invalid JS5 container length" );
-		var result = new byte[expanded];
-		if ( codec == 1 )
+#if !RS_TEST
+		// Verify the complete source bytes before accepting a previous map decode.
+		// Each group keeps one file, overwritten when the source changes.
+		if ( index==5 && codec is 1 or 2 )
+			return RegionCache.Read(group,packed,expanded,Decode);
+#endif
+		return Decode();
+		byte[] Decode()
 		{
-			// JS5 strips the BZh1 header. Reuse the four bytes before the payload.
-			"BZh1"u8.CopyTo( packed.AsSpan( 5 ) );
-			using var source = new MemoryStream( packed, 5, size + 4, false );
-			using var output = new MemoryStream( result, true );
-			BZip2Decoder.Decompress( source, output );
-			if ( output.Position != expanded ) throw new InvalidDataException( "Truncated BZip2 group" );
+			var result = new byte[expanded];
+			if ( codec == 1 )
+			{
+				// JS5 strips the BZh1 header. Reuse the four bytes before the payload.
+				"BZh1"u8.CopyTo( packed.AsSpan( 5 ) );
+				using var source = new MemoryStream( packed, 5, size + 4, false );
+				using var output = new MemoryStream( result, true );
+				BZip2Decoder.Decompress( source, output );
+				if ( output.Position != expanded ) throw new InvalidDataException( "Truncated BZip2 group" );
+			}
+			else if ( codec == 2 )
+			{
+				using var source = new MemoryStream( packed, 9, size, false );
+				using var gzip = new GZipStream( source, CompressionMode.Decompress );
+				gzip.ReadExactly( result );
+				if ( gzip.ReadByte() != -1 ) throw new InvalidDataException( "Oversized gzip group" );
+			}
+			else throw new InvalidDataException( $"Unknown JS5 codec {codec}" );
+			return result;
 		}
-		else if ( codec == 2 )
-		{
-			using var source = new MemoryStream( packed, 9, size, false );
-			using var gzip = new GZipStream( source, CompressionMode.Decompress );
-			gzip.ReadExactly( result );
-			if ( gzip.ReadByte() != -1 ) throw new InvalidDataException( "Oversized gzip group" );
-		}
-		else throw new InvalidDataException( $"Unknown JS5 codec {codec}" );
-		return result;
 	}
 
 	readonly Dictionary<int,int> names = new();

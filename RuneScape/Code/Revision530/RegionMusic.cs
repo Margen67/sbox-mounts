@@ -40,7 +40,7 @@ public sealed class RegionMusic : Component
 				current = id;
 				if ( task.IsCompletedSuccessfully && task.Result.Length > 0 )
 				{
-					track = SoundFile.FromPcm($"2009scape/music/v2/{id}.vsnd",task.Result,
+					track = SoundFile.FromPcm($"2009scape/music/{id:D5}.vsnd",task.Result,
 						new SoundFile.PcmOptions { Channels = 1, Rate = Song530.Rate, LoopStart = 0 });
 					Game.Music.Play(track,fade:0.5f,loop:true);
 				}
@@ -61,7 +61,7 @@ public sealed class RegionMusic : Component
 		foreach ( var (number,sample) in song.Samples )
 		{
 			if ( sample.Pcm != null ) continue;
-			var sound = SoundFile.FromOgg($"2009scape/instruments/v2/{number}.vsnd",sample.Ogg);
+			var sound = SoundFile.FromOgg($"2009scape/instruments/{number:D5}.vsnd",sample.Ogg);
 			sample.Pcm = await sound.GetSamplesAsync();
 		}
 		return await GameTask.RunInThreadAsync(song.Render);

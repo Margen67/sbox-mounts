@@ -5,3 +5,6 @@
 /Localization/
 /Code/PrivateCache.cs
 /cache/
+!/Regression/Regression.csproj
+/Regression/obj/
+/Regression/bin/

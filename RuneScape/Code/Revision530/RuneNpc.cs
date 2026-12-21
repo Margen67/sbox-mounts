@@ -105,7 +105,7 @@ public sealed partial class RuneNpc : BaseNpc, Component.IPressable
 		Renderer.Sequence.Time = 0;
 		int index = clip switch { "attack" => 0, "hurt" => 1, "death" => 2, _ => -1 };
 		if ( index < 0 || index >= Audio.Length || Audio[index] <= 0 || Application.IsHeadless ) return;
-		var file = SoundFile.Load( $"mount://2009scape/sounds/v2/{Audio[index]}.vsnd" );
+		var file = SoundFile.Load( $"mount://2009scape/sounds/{Audio[index]:D5}.vsnd" );
 		if ( !file.IsValid() ) return;
 		var sound = Sound.PlayFile( file );
 		if ( sound.IsValid() ) sound.Position = WorldPosition + Vector3.Up * 30 * Size;
@@ -151,7 +151,7 @@ public sealed partial class RuneNpc : BaseNpc, Component.IPressable
 	void DeathSound()
 	{
 		if ( Application.IsHeadless ) return;
-		var file = SoundFile.Load($"mount://2009scape/sounds/v2/{Audio[2]}.vsnd");
+		var file = SoundFile.Load($"mount://2009scape/sounds/{Audio[2]:D5}.vsnd");
 		if ( !file.IsValid() ) return;
 		var sound = Sound.PlayFile(file);
 		if ( sound.IsValid() ) sound.Position = WorldPosition;
@@ -223,12 +223,18 @@ public sealed partial class RuneNpc : BaseNpc, Component.IPressable
 
 		// Leave airborne and frozen bodies under physics control.
 		if ( !Mobile && !Attackable ) return;
-		if ( Mobile && stream.IsValid() && !Swimmer && !PhysicsCarrier.IsValid() && Mover.MotionEnabled && IsAirborne &&
+		if ( Mobile && stream.IsValid() && !Swimmer && !PhysicsCarrier.IsValid() && Mover.MotionEnabled &&
 			Mover.Velocity.z is <=0 and >=-100 )
 		{
 			var floor = Scene.Trace.Ray(WorldPosition+Vector3.Up*3,WorldPosition-Vector3.Up*6)
 				.IgnoreGameObjectHierarchy(GameObject).WithoutTags("trigger","npc","playercontroller").Run();
-			if ( floor.Hit && floor.Normal.z>0.65f ) WorldPosition = floor.EndPosition;
+			if ( floor.Hit && floor.Normal.z>0.65f )
+			{
+				var speed = Mover.Velocity.WithZ(0);
+				float z = -Vector3.Dot(speed,floor.Normal)/floor.Normal.z;
+				Mover.Velocity = speed.WithZ(z);
+				if ( IsAirborne ) WorldPosition = floor.EndPosition;
+			}
 		}
 		if ( Mobile && (PhysicsCarrier.IsValid() || !Mover.MotionEnabled || (!Swimmer && IsAirborne)) )
 		{

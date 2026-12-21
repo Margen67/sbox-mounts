@@ -2,7 +2,7 @@ namespace RuneScape;
 
 // Decode the revision 530 skin groups into a rigid skeleton. All transforms
 // are applied in cache coordinates before converting to s&box world axes.
-internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry entry = null )
+internal sealed partial class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry entry = null )
 {
 	public readonly List<Vector3> Positions = new();
 	public readonly List<int> SourceModels = new();
@@ -262,7 +262,7 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 		}
 		foreach ( var face in mapped )
 			Projected[face.Face] = face.Project.Triangle(raw[face.A],raw[face.B],raw[face.C]);
-		if ( npc == null || Faces.Count-firstFace < 5 ) return;
+		if ( Faces.Count-firstFace < 5 ) return;
 		var uses = new int[vertices];
 		for ( int i=firstFace; i<Faces.Count; i++ )
 		{
@@ -271,19 +271,43 @@ internal sealed class CacheRig( Cache530 cache, NpcDefinition npc, CatalogEntry 
 		}
 		// Preserve animation pivots. Cull detached horizontal markers and the
 		// centered, tile-sized helper plane below animated object NPCs.
+		// A detached helper quad uses one diagonal twice and its two tips once.
+		// Keep real floors, connected caps and textured foliage.
+		var tips = new Dictionary<(int,int,int),int>();
+		var hidden = new HashSet<int>();
+		if ( npc == null ) FindSheets(raw,offset,firstFace,hidden);
+		for ( int i=firstFace; i<Faces.Count; i++ )
+		{
+			var f = Faces[i];
+			int ia=f.A-offset,ib=f.B-offset,ic=f.C-offset;
+			if ( Textures[i]>=0 || Math.Abs(raw[ia].y)>10 || raw[ia].y!=raw[ib].y || raw[ia].y!=raw[ic].y ) continue;
+			if ( uses[ib]==1 ) (ia,ib,ic)=(ib,ic,ia);
+			else if ( uses[ic]==1 ) (ia,ib,ic)=(ic,ia,ib);
+			if ( uses[ia]!=1 || uses[ib]!=2 || uses[ic]!=2 ) continue;
+			if ( tips.TryGetValue((ic,ib,f.Color),out int other) )
+			{
+				var g=Faces[other];
+				int d=g.A+g.B+g.C-3*offset-ib-ic;
+				var sum=raw[ia]+raw[ib]+raw[ic]+raw[d];
+				if ( Math.Abs(sum.x)>12 || Math.Abs(sum.z)>12 ) continue;
+				hidden.Add(i);
+				hidden.Add(other);
+			}
+			else tips[(ib,ic,f.Color)]=i;
+		}
 		bool Corner(Vector3 p) => p.y==0 && Math.Abs(p.x)==Math.Abs(p.z) && Math.Abs(p.x) is >=62 and <=64;
 		for ( int i=Faces.Count-1; i>=firstFace; i-- )
 		{
 			var f = Faces[i];
 			int ia=f.A-offset, ib=f.B-offset, ic=f.C-offset;
 			var pa=raw[ia]; var pb=raw[ib]; var pc=raw[ic];
-			if ( pa.y!=pb.y || pa.y!=pc.y ) continue;
+			if ( !hidden.Contains(i) && (pa.y!=pb.y || pa.y!=pc.y) ) continue;
 			bool pivot = bones[ia]==bones[ib] && bones[ia]==bones[ic] && Math.Abs(pa.y)<=10 &&
 				((bones[ia]==0 && f.Color==61) || (bones[ia]==255 && f.Color is 29113 or 4626));
 			bool marker = uses[ia]==1 && uses[ib]==1 && uses[ic]==1 &&
 				Math.Max(pa.Distance(pb),Math.Max(pb.Distance(pc),pc.Distance(pa)))<=24 &&
 				Math.Abs(pa.x+pb.x+pc.x)<=8 && Math.Abs(pa.z+pb.z+pc.z)<=8;
-			if ( !pivot && !marker && !(Textures[i]<0 && npc.ObjectNpc && Corner(pa) && Corner(pb) && Corner(pc)) ) continue;
+			if ( !hidden.Contains(i) && (npc == null || !pivot && !marker && !(Textures[i]<0 && npc.ObjectNpc && Corner(pa) && Corner(pb) && Corner(pc))) ) continue;
 			Faces.RemoveAt(i); Flat.RemoveAt(i); Alpha.RemoveAt(i); Mapping.RemoveAt(i);
 			SourceModels.RemoveAt(i); Textures.RemoveAt(i);
 			for ( int j=i; j<Faces.Count; j++ )

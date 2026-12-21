@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>RS_TEST</DefineConstants>
+    <SourceRoot530 Condition="'$(SourceRoot530)' == ''">../Code/Revision530</SourceRoot530>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="obj/**/*.cs" />
+    <Compile Include="$(SourceRoot530)/Cache.cs;$(SourceRoot530)/../BZip2Decoder.cs;$(SourceRoot530)/CacheSound.cs;$(SourceRoot530)/Song.cs;$(SourceRoot530)/Instrument.cs" />
+  </ItemGroup>
+</Project>

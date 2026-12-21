@@ -27,7 +27,7 @@ internal sealed partial class HdBatch
 			if ( normal.IsNearlyZero() ) return;
 			a.Normal = b.Normal = c.Normal = normal;
 			var list = Buffer(material);
-			faceSurfaces[(material,list.Count)] = SurfaceRules.Collides(id,material >= HdMaterial.BlendBase ? material-HdMaterial.BlendBase-1 : material) ? SurfaceRules.Model(id) : byte.MaxValue;
+			faceSurfaces[(material,list.Count)] = SurfaceRules.Solid(id) ? SurfaceRules.Model(id) : byte.MaxValue;
 			list.AddRange([a,b,c]);
 		}
 		var mode = SurfaceRules.Caps(id);
