@@ -294,7 +294,7 @@ internal sealed partial class HdBatch
 
 	public void AddCollision( ModelBuilder model )
 	{
-		foreach ( var name in new[] { "default","wood","metal","grass","dirt","glass","fabric","ceramic" } )
+		foreach ( var name in SurfaceRules.Names )
 			model.AddSurface(GameResource.Load<Surface>($"surfaces/{name}.surface"));
 		model.AddCollisionMesh(Points,Indices,surfaces);
 	}

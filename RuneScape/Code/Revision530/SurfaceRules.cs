@@ -2,6 +2,8 @@ namespace RuneScape;
 
 internal static class SurfaceRules
 {
+    public static readonly string[] Names = ["default", "wood", "metal", "grass", "dirt", "glass", "fabric", "ceramic"];
+
     public static byte Floor(int id) => id switch
     {
         63 or 168 or 432 or 595 => 1,
