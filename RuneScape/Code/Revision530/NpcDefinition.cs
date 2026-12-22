@@ -16,7 +16,7 @@ internal sealed class NpcDefinition( int id )
 	public bool GoblinRig => Bas == 86;
 	bool talk, stats, resourceAction;
 	int movementFlags;
-	public string Title => string.IsNullOrEmpty( Name ) || Name == "null" ? Prefab : $"{Prefab} {Name}";
+	public string Title => "NPC " + (string.IsNullOrEmpty( Name ) || Name == "null" ? Prefab : $"{Prefab} {Name}");
 	public int Bas = -1, Width = 128, Height = 128;
 	public int Roam = 11;
 	public int Hp = 1, Strength = 1, AttackTicks = 4, Melee = -1, Hurt = -1, Death = -1;

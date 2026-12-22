@@ -109,6 +109,22 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 
 	static int Key( Floors.Layer layer ) => ((layer.Texture+1)<<16) + layer.Scale;
 
+	public bool HasFloor(int x,int y,int plane,float z,bool contour)
+	{
+		var tile = Tile(x,y,plane);
+		if ( tile.Overlay==0 ? tile.Underlay==0 :
+			!mount.Floors.Over.TryGetValue(tile.Overlay,out var top) ||
+			(top.Rgb==0xff00ff && top.Texture<0) || (tile.Shape!=0 && tile.Underlay==0) ) return false;
+		float center = Height(x+0.5f,y+0.5f,plane-1);
+		for ( int a=x; a<=x+1; a++ )
+		for ( int b=y; b<=y+1; b++ )
+		{
+			float delta=contour ? Tile(a,b,plane-1).Height-center : 0;
+			if ( Math.Abs(z+(delta-Tile(a,b,plane).Height)*Unit)>0.01f ) return false;
+		}
+		return true;
+	}
+
 	public void Ground( HdBatch batch,HdBatch liquid,int p )
 	{
 		// RT4 GlTile.addVertex retains the higher shared boundary even when the
@@ -274,8 +290,8 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 						else
 						{
 							var mid = FadeVertex(neighbor,64+64*dx,64+64*dy,!flags[2]);
-							if ( start.Surface.w>0 || mid.Surface.w>0 ) ProjectFade(fade,a,b,c,center,start,mid);
-							if ( end.Surface.w>0 || mid.Surface.w>0 ) ProjectFade(fade,a,b,c,center,mid,end);
+							if ( start.Packed.a>0 || mid.Packed.a>0 ) ProjectFade(fade,a,b,c,center,start,mid);
+							if ( end.Packed.a>0 || mid.Packed.a>0 ) ProjectFade(fade,a,b,c,center,mid,end);
 						}
 					}
 					Edge(3,2,0,1,2);
@@ -289,7 +305,7 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 				{
 					var next = Vertex(k);
 					list.Add(first); list.Add(prev); list.Add(next);
-					if ( water )
+					if ( water || p > 0 && !pass )
 					{
 						HdVertex Below(HdVertex v) { v.Normal = -v.Normal; return v; }
 						list.Add(Below(next)); list.Add(Below(prev)); list.Add(Below(first));

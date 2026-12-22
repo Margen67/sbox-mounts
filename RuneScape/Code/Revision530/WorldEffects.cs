@@ -28,7 +28,8 @@ public sealed class LightCycle : Component
 			_ => 1024+(int)(1024*Math.Sin(t*Math.Tau/2048))
 		};
 		int amplitude = preset switch { 6 or 7 or 14 => 768, 8 or 9 => 1024, 10 or 11 or 15 => 512, 16 => 256, _ => 2048 };
-		light.LightColor = color*((2048-amplitude+(wave*amplitude>>11))/2048f);
+		var value = color*((2048-amplitude+(wave*amplitude>>11))/2048f);
+		if ( light.LightColor != value ) light.LightColor = value;
 	}
 }
 
@@ -40,6 +41,8 @@ public sealed class AreaSound : Component
 	SoundHandle loop,random;
 	TimeUntil next;
 	bool started;
+	TimeUntil rangeCheck;
+	Vector3 listener;
 	SoundHandle Play( int id,float distance )
 	{
 		var file = SoundFile.Load( $"mount://2009scape/sounds/{id:D5}.vsnd" );
@@ -57,10 +60,15 @@ public sealed class AreaSound : Component
 	protected override void OnUpdate()
 	{
 		if ( Application.IsHeadless || Source == null || !Scene.Camera.IsValid() ) return;
+		var position = Scene.Camera.WorldPosition;
+		if ( !started && !rangeCheck && (listener-position).LengthSquared<WorldTerrain.TileSize*WorldTerrain.TileSize ) return;
 		float distance = (Source.Range+1)*WorldTerrain.TileSize;
-		if ( WorldPosition.Distance(Scene.Camera.WorldPosition) > distance )
+		float squared = (WorldPosition-Scene.Camera.WorldPosition).LengthSquared;
+		if ( squared > distance*distance )
 		{
 			if ( started ) Stop();
+			listener = position;
+			rangeCheck = 0.15f;
 			return;
 		}
 		if ( Source.Sound >= 0 && !loop.IsValid() ) loop = Play(Source.Sound,distance);
@@ -69,9 +77,9 @@ public sealed class AreaSound : Component
 			if ( started && !random.IsValid() ) random = Play(Source.RandomSounds[Game.Random.Next(Source.RandomSounds.Length)],distance);
 			next = 0.02f*Game.Random.Next(Source.DelayMin,Math.Max(Source.DelayMin+1,Source.DelayMax));
 		}
-		float gain = Volume*Math.Clamp((distance-WorldPosition.Distance(Scene.Camera.WorldPosition))/(0.25f*distance),0,1);
-		if ( loop.IsValid() ) loop.Volume = gain;
-		if ( random.IsValid() ) random.Volume = gain;
+		float gain = Volume*Math.Clamp((distance-MathF.Sqrt(squared))/(0.25f*distance),0,1);
+		if ( loop.IsValid() && loop.Volume != gain ) loop.Volume = gain;
+		if ( random.IsValid() && random.Volume != gain ) random.Volume = gain;
 		started = true;
 	}
 

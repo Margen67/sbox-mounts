@@ -4,11 +4,12 @@ internal static class SurfaceRules
 {
     public static byte Floor(int id) => id switch
     {
+        63 or 168 or 432 or 595 => 1,
         66 or 99 or 123 or 128 or 129 or 154 or 181 or 197 or 300 or 328 => 4,
         348 or 425 or 496 or 499 or 504 or 506 or 510 or 512 or 602 or 612 => 4,
+        90 => 2,
         276 or 312 or 495 or 519 or 520 => 3,
         301 or 492 or 507 => 7,
-        595 => 1,
         _ => 0,
     };
 
@@ -37,15 +38,6 @@ internal static class SurfaceRules
         36479 or 36509 or 36541 or 36828 => 2,
         1482 => 4,
         1599 or 1642 or 1645 or 1677 or 8040 or 33865 => 3,
-        _ => 0,
-    };
-
-    public static byte Secondary(int id) => id switch
-    {
-        11208 or 35487 or 36429 or 36595 or 36597 or 36620 or 36626 or 36637 or 36644 or 36728 => 5,
-        36732 or 36735 => 5,
-        26559 or 36543 or 36544 or 36549 or 36556 or 36565 or 36665 => 1,
-        36573 => 2,
         _ => 0,
     };
 
@@ -105,77 +97,6 @@ internal static class SurfaceRules
         36760 or 36764 => 35f,
         36771 => 27f,
         _ => 0.0f,
-    };
-
-    public static float Lift(int id) => id switch
-    {
-        4646 => 1.25f,
-        36461 or 36475 or 36483 => 0.35f,
-        36742 => 0.5f,
-        36743 => 0.65f,
-        _ => 0.0f,
-    };
-
-    public static bool Contour(int id) => id switch
-    {
-        1181 or 36461 or 36475 or 36483 or 36527 or 36528 or 36536 or 36742 or 36743 => true,
-        _ => false,
-    };
-
-    public static bool Skip(int id) => id switch
-    {
-        25109 or 36746 or 36748 or 36753 => true,
-        _ => false,
-    };
-
-    public static bool Tint(int id,int texture) => id switch
-    {
-        1643 => texture is 57 or 59,
-        36434 => texture is 90 or 91,
-        36451 => texture is 63 or 64 or 73 or 90,
-        36462 or 36792 or 36794 or 36796 or 36797 or 36799 => texture is 123,
-        36464 => texture is 72 or 265,
-        36479 => texture is 90 or 145 or 159 or 163 or 403,
-        36489 => texture is 56,
-        36490 => texture is 63 or 75 or 90,
-        36712 => texture is 91,
-        40625 => texture is 75,
-        _ => false,
-    };
-
-    public static bool Smooth(int id,int texture) => id switch
-    {
-        36792 or 36794 or 36796 or 36797 or 36799 => texture is 123,
-        _ => false,
-    };
-
-    public static bool Untextured(int id,int texture) => id switch
-    {
-        15265 or 15266 => texture is 225,
-        _ => false,
-    };
-
-    public static bool Opaque(int id,int texture) => id switch
-    {
-        36492 => texture is 91,
-        38150 => texture is 91 or 139 or 167,
-        _ => false,
-    };
-
-    public static bool Separate(int id,int texture) => id switch
-    {
-        26559 => texture is 168 or 432,
-        36464 => texture is 72,
-        36543 or 36544 or 36549 or 36556 or 36565 or 36665 => texture is 63,
-        36573 => texture is 90,
-        36794 => texture is 123,
-        _ => false,
-    };
-
-    public static float Opacity(int id) => id switch
-    {
-        2318 => 0.35f,
-        _ => 1.0f,
     };
 
     public static bool TwoSided(int id,int texture) => id switch

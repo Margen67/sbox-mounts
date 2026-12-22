@@ -14,7 +14,7 @@ For the engine tests, launch a separate editor project with the latest installed
 python Regression/compare.py C:/src/rt4 C:/src/2009scape/Server/data/cache --jdk C:/jdk21 --project C:/test/InstCheck --cli C:/sbox/bin/managed/sbox-cli.exe --quiet --capture C:/temp/rs-views
 ```
 
-Omit `--capture` to skip the 27 PNGs. Quiet mode prints only failures. Use a directory outside Git. The scripts run code in the selected editor and should be reviewed before running against an unfamiliar checkout.
+Omit `--capture` to skip the 48 PNGs. Quiet mode prints only failures. Use a directory outside Git. The scripts run code in the selected editor and should be reviewed before running against an unfamiliar checkout.
 
 * Sound 704 compares signed samples before gain with a 1% error ceiling. Track 36, 76 and 496 compare 50 ms RMS windows over the first 30 seconds. A cosine below 0.95 fails. Feeding both mixers Java-decoded samples isolates the MIDI code. This ignores intentional master gain and does not validate the engine Vorbis decoder, stereo or timbre.
 * CameraProbe drives RT4 Camera and ScriptRunner.projectToScreen. Each views.json row holds the reported player XYZ and pitch/yaw. The test assumes an eye 60 s&box units above the report. It quantizes both cameras to cache units and 2048 angle steps, then checks nine points at each of three adjacent yaw steps. The horizontal field of view is 73.74 degrees at 768 by 576 with a 512 pixel focal length. Three pixels of tolerance cover client integer projection. These checks measure projection, not client image output.
@@ -34,3 +34,25 @@ The scanner compensates for yaw, then looks for groups of pixels that differ by 
 * Sound 704 matched 30,870 signed samples. RMS cosine scores were 0.99963, 0.99981 and 0.99970 for tracks 36, 76 and 496 respectively. The largest projection error was 1.27 pixels across 243 points.
 * The gap at 3034,3149 closed after sharing seabed border heights. Sand at 3037,3156 remained opaque. View 8 at 3222,3279 still shows sharp triangles where materials meet, even when the flicker check passes. View 2 at 3208,3324 improved but needs a client frame comparison.
 * The flicker check passed at the lava pool with the tested eye height. Lumbridge tower walls, the Varrock fountain edge, underwater fog, spell effects and play outside the editor still need direct checks. These scores do not establish visual or gameplay parity.
+
+## Live interpolated weapon check
+
+Use a disposable empty editor scene. From RuneScape in PowerShell with the test project open, run
+
+```powershell
+$cli = 'C:/sbox/bin/managed/sbox-cli.exe'
+$project = 'C:/test/InstCheck'
+$code = Get-Content Regression/Preview.csx -Raw
+& $cli --connect $project --call run_csharp (@{code=$code} | ConvertTo-Json -Compress)
+& $cli --connect $project --call set_editor_camera '{"position":"0,0,100","angles":"0,0,0"}'
+```
+
+The preview enables interpolation and uses the mounted Bronze sword prefab, the human view rig and sequence 381. It switches the overlay renderers to regular scene rendering so the editor camera can see them. Delete the temporary RS preview 381 root to stop playback. Combat.csx separately checks an isolated elbow bend and samples interpolated poses on a translated, rotated rig. The comparison tests otherwise run with interpolation off.
+
+## Streaming measurements
+
+A five-second editor profiler capture during a synthetic Lumbridge load ended with nine regions and 275 colliders. The final warm run measured 0.565 ms median, 17.399 ms p95 and 220.274 ms maximum in the RS streaming scope. The initial run measured 0.033, 52.446 and 252.149 ms respectively, with 266 colliders. Cache warmth, worker completion and frame counts differed. These are streaming scope durations, not GPU times or whole frames. They do not establish a speedup for each change. Cold shader and asset loads can still stall.
+
+The source mesh cache is bounded by vertex and entry counts. It is scoped to the active stream. Disk caching covers decoded map groups. Geometry is still prepared in memory. The static GPU upload layout uses 48 bytes per vertex and the skinned layout 56, compared with 68 before batching. Engine packing and live resource overhead are additional. The mesh API on this build accepts 32-bit indices. Reordering transparent triangles or collision faces can break blending and debug picking.
+
+For the five newly reported positions, take the three yaw samples from views.json and compare the same static scene across angles. Moving NPCs can dominate the dungeon result. Temporarily hide them in the disposable capture scene when measuring static surfaces, then verify gameplay with them visible.

@@ -2,9 +2,10 @@ namespace RuneScape;
 
 internal sealed class HdMaterial( Cache530 cache, Floors floors )
 {
-	public const int BlendBase = 65536, OverlayBase = 131072, GroundBase = 196608;
+	public const int BlendBase = 65536, OverlayBase = 131072, GroundBase = 196608, CeilingBase = 262144;
 	Texture water;
 	readonly System.Collections.Concurrent.ConcurrentDictionary<int,byte> resident = new();
+	readonly System.Collections.Concurrent.ConcurrentDictionary<int,byte> decoding = new();
 	readonly HdTexture textures = new( cache,floors );
 	readonly System.Collections.Concurrent.ConcurrentDictionary<int,(byte[] Pixels,Vector2 Scroll)> prepared = new();
 
@@ -14,61 +15,73 @@ internal sealed class HdMaterial( Cache530 cache, Floors floors )
 		var decoder = new HdTexture(reader,floors);
 		foreach ( int id in ids.Distinct() )
 		{
-			if ( !floors.Sizes.ContainsKey(id) || resident.ContainsKey(id) || prepared.ContainsKey(id) ) continue;
-			try { prepared.TryAdd(id,(decoder.Read(id),decoder.Scroll[id])); }
+			if ( !floors.Sizes.ContainsKey(id) || resident.ContainsKey(id) || prepared.ContainsKey(id) || !decoding.TryAdd(id,0) ) continue;
+			try
+			{
+				var pixels = decoder.Read(id);
+				if ( !resident.ContainsKey(id) ) prepared.TryAdd(id,(pixels,decoder.Scroll[id]));
+			}
 			catch ( Exception e ) { Log.Warning($"Texture {id} prefetch: {e.Message}"); }
+			finally { decoding.TryRemove(id,out _); }
 		}
 	}
 	readonly Dictionary<int,(Texture Color,Vector2 Scroll)> images = new();
 	readonly Dictionary<int,Material> materials = new();
-	public Material Get( int id )
+	public enum Mode { Solid, Cutout, Blend, Overlay, Water, Ceiling }
+	public static int TextureId(int key) => key<BlendBase ? key : key%BlendBase-1;
+	public Mode RenderMode(int key)
 	{
-		if ( materials.TryGetValue( id, out var result ) ) return result;
-		int key = id;
-		bool ground = id>=GroundBase, fade = !ground && id>=BlendBase;
-		if ( ground || fade ) id -= (ground ? GroundBase : id>=OverlayBase ? OverlayBase : BlendBase)+1;
-		var mat = Material.Create( $"2009scape/surface_{key}.vmat", "shaders/2009scape/shade.shader" );
-		mat.SetFeature( "F_RENDER_BACKFACES", 0 );
-		mat.Attributes.Set( "NeedsLightProbe", true );
-		mat.Attributes.Set( "UsesBakedLightingFromProbe", true );
-		if ( fade )
+		int id = TextureId(key);
+		if ( floors.Effects.GetValueOrDefault(id)==4 ) return Mode.Water;
+		if ( key>=CeilingBase ) return Mode.Ceiling;
+		if ( key>=GroundBase ) return Mode.Solid;
+		if ( key>=OverlayBase ) return Mode.Overlay;
+		if ( key>=BlendBase ) return Mode.Blend;
+		return id>=0 && !floors.Opaque.Contains(id) ? Mode.Cutout : Mode.Solid;
+	}
+
+	public Material Get(Mode mode)
+	{
+		int key = (int)mode;
+		if ( materials.TryGetValue(key,out var cached) ) return cached;
+		var mat = Material.Create($"2009scape/{mode}.vmat","shaders/2009scape/shade.shader");
+		mat.Attributes.Set("NeedsLightProbe",true);
+		mat.Attributes.Set("UsesBakedLightingFromProbe",true);
+		if ( mode == Mode.Ceiling ) mat.Set("g_flLayer",-1f);
+		if ( mode == Mode.Cutout ) mat.SetFeature("F_ALPHA_TEST",1);
+		if ( mode is Mode.Blend or Mode.Overlay or Mode.Water ) mat.SetFeature("F_TRANSLUCENT",1);
+		if ( mode is Mode.Blend or Mode.Overlay ) mat.Set("g_flLayer",mode==Mode.Overlay ? 2f : 1f);
+		if ( mode==Mode.Water )
 		{
-			mat.SetFeature("F_TRANSLUCENT",1);
-			mat.Set("g_flLayer",key>=OverlayBase ? 2f : 1f);
+			mat.SetFeature("F_WATER_SURFACE",1);
+			water ??= Texture.Create(64,4224).WithData(HdTexture.Water()).Finish();
+			mat.Set("g_tRidged",water);
 		}
-		Texture color = Texture.White;
-		if ( id >= 0 && floors.Sizes.TryGetValue( id, out int size ) )
+		return materials[key] = mat;
+	}
+
+	public Vector3 Image(int id)
+	{
+		if ( id<0 || !floors.Sizes.TryGetValue(id,out int size) ) return new Vector3(-1,0,0);
+		if ( !images.TryGetValue(id,out var resource) )
 		{
 			try
 			{
-				if ( !images.TryGetValue(id,out var resource) )
-				{
-					if ( !prepared.TryRemove(id,out var image) )
-						image = (textures.Read(id),textures.Scroll[id]);
-					resource = (Texture.Create(size,size).WithData(image.Pixels).WithMips().Finish(),image.Scroll);
-					images[id] = resource;
-					resident.TryAdd(id,0);
-				}
-				mat.Set("g_vScroll",resource.Scroll);
-				color = resource.Color;
-				if ( floors.Effects[id] == 4 )
-				{
-					mat.SetFeature( "F_TRANSLUCENT", 1 );
-					mat.SetFeature("F_WATER_SURFACE",1);
-					water ??= Texture.Create(64,4224).WithData(HdTexture.Water()).Finish();
-					mat.Set( "g_tRidged",water );
-				}
-				else if ( !fade && !ground && !floors.Opaque.Contains(id) ) mat.SetFeature( "F_ALPHA_TEST", 1 );
+				if ( !prepared.TryRemove(id,out var image) )
+					image = (textures.Read(id),textures.Scroll[id]);
+				resource = (Texture.Create(size,size).WithData(image.Pixels).WithMips().Finish(),image.Scroll);
 			}
 			catch ( Exception error )
 			{
-				Log.Warning( $"HD texture {id}: {error.Message}. Using its cache average." );
+				Log.Warning($"HD texture {id}: {error.Message}. Using its cache average.");
 				int hsl = floors.Average[id];
-				color = Texture.Create( 1,1 ).WithData( new byte[] { CacheModel.Channel(hsl,1.0/3), CacheModel.Channel(hsl,0), CacheModel.Channel(hsl,-1.0/3), 255 } ).Finish();
+				resource = (Texture.Create(1,1).WithData(new byte[] { CacheModel.Channel(hsl,1.0/3), CacheModel.Channel(hsl,0), CacheModel.Channel(hsl,-1.0/3), 255 }).Finish(),Vector2.Zero);
 			}
+			images[id] = resource;
+			resident.TryAdd(id,0);
+			prepared.TryRemove(id,out _);
 		}
-		mat.Set( "g_tColor",color );
-		return materials[key] = mat;
+		return new Vector3(resource.Color.Index,resource.Scroll.x,resource.Scroll.y);
 	}
 }
 
@@ -76,9 +89,12 @@ internal struct HdVertex
 {
 	[VertexLayout.Position] public Vector3 Position;
 	[VertexLayout.Normal] public Vector3 Normal;
-	[VertexLayout.Tangent] public Vector3 Tangent;
 	[VertexLayout.TexCoord(0)] public Vector2 UV;
-	[VertexLayout.TexCoord(4)] public Vector4 Surface;
+	[VertexLayout.TexCoord(4)] public Color32 Packed;
+	// Store gamma-encoded colour so dark palette entries survive UNORM8 quantization.
+	static readonly byte[] Gamma = Enumerable.Range(0,4097).Select(i=>(byte)Math.Round(255*Math.Pow(i/4096.0,1/2.2))).ToArray();
+	static byte Pack(float c) => Gamma[Math.Clamp((int)(c*4096+0.5f),0,4096)];
+	public readonly Vector4 Surface => new(MathF.Pow(Packed.r/255f,2.2f),MathF.Pow(Packed.g/255f,2.2f),MathF.Pow(Packed.b/255f,2.2f),Packed.a/255f);
 	[VertexLayout.BlendIndices] public Color32 Bones;
 	[VertexLayout.BlendWeight] public Color32 Weights;
 
@@ -86,12 +102,33 @@ internal struct HdVertex
 	{
 		Position = point;
 		Normal = normal;
-		Tangent = Vector3.Cross( normal,Math.Abs(normal.z) < 0.99f ? Vector3.Up : Vector3.Forward ).Normal;
 		UV = uv;
-		Surface = color;
+		Packed = new Color32(Pack(color.x),Pack(color.y),Pack(color.z),(byte)Math.Clamp((int)(color.w*255+0.5f),0,255));
 		Bones = new Color32( bone,0,0,0 );
 		Weights = new Color32( 255,0,0,0 );
 	}
+}
+
+// Static meshes never need blend indices or weights. Keep the bindless
+// descriptor out of CPU placement/collision data until upload.
+internal struct WorldVertex
+{
+	[VertexLayout.Position] public Vector3 Position;
+	[VertexLayout.Normal] public Vector3 Normal;
+	[VertexLayout.TexCoord(0)] public Vector2 UV;
+	[VertexLayout.TexCoord(4)] public Color32 Packed;
+	[VertexLayout.TexCoord(5)] public Vector3 Image;
+}
+
+internal struct RigVertex
+{
+	[VertexLayout.Position] public Vector3 Position;
+	[VertexLayout.Normal] public Vector3 Normal;
+	[VertexLayout.TexCoord(0)] public Vector2 UV;
+	[VertexLayout.TexCoord(4)] public Color32 Packed;
+	[VertexLayout.TexCoord(5)] public Vector3 Image;
+	[VertexLayout.BlendIndices] public Color32 Bones;
+	[VertexLayout.BlendWeight] public Color32 Weights;
 }
 
 internal sealed partial class HdBatch
@@ -99,10 +136,11 @@ internal sealed partial class HdBatch
 	public IEnumerable<int> TextureIds()
 	{
 		foreach ( int id in buffers.Keys )
-			if ( id >= 0 ) yield return id >= HdMaterial.GroundBase ? id-HdMaterial.GroundBase-1 : id >= HdMaterial.OverlayBase ? id-HdMaterial.OverlayBase-1 : id >= HdMaterial.BlendBase ? id-HdMaterial.BlendBase-1 : id;
+			if ( id >= 0 ) yield return HdMaterial.TextureId(id);
 	}
 
 	readonly Dictionary<int,List<HdVertex>> buffers = new();
+	public int VertexCount => buffers.Values.Sum(list=>list.Count);
 	public readonly List<Vector3> Points = new();
 	public readonly List<int> Indices = new();
 	public List<HdVertex> Buffer( int id )
@@ -131,13 +169,13 @@ internal sealed partial class HdBatch
 	{
 		int texture = material >= HdMaterial.BlendBase ? material-HdMaterial.BlendBase-1 : material;
 		byte surface = !SurfaceRules.Solid(model) ? byte.MaxValue :
-			SurfaceRules.Separate(model,texture) ? SurfaceRules.Secondary(model) : SurfaceRules.Model(model);
+			SurfaceRules.Floor(texture);
 		if ( SurfaceRules.Caps(model) != null || SurfaceRules.BaseHeight(model) > 0 || SurfaceRules.Underside(model) > 0 )
 		{
 			if ( !repair.TryGetValue(model,out var faces) ) repair[model] = faces = new();
 			faces.Add((material,start));
 		}
-		if ( surface == 0 ) surface = SurfaceRules.Floor(texture);
+		if ( surface == 0 ) surface = SurfaceRules.Model(model);
 		if ( surface != 0 ) faceSurfaces[(material,start)] = surface;
 		float width = SurfaceRules.Seam(model);
 		if ( width > 0 ) widths[material] = width*WorldTerrain.Unit;
@@ -185,27 +223,46 @@ internal sealed partial class HdBatch
 		}
 	}
 
-	public void Place( HdBatch part, Vector3 origin, Rotation rotation, bool solid, bool mirror, Func<Vector3,float> contour, byte surface = 0 )
+	// Some cave ceilings are tessellated panels exactly on the floor
+	// above. That floor already draws both sides. Keep the physical triangles.
+	public bool CeilingPanel(out float height)
+	{
+		height = 0;
+		if ( buffers.Count!=1 ) return false;
+		var list = buffers.Values.First();
+		if ( list.Count==0 ) return false;
+		height = list[0].Position.z;
+		if ( height<=0 ) return false;
+		foreach ( var v in list )
+			if ( v.Position.z!=height || Math.Abs(v.Position.x)>WorldTerrain.TileSize/2 ||
+				Math.Abs(v.Position.y)>WorldTerrain.TileSize/2 || v.Normal.z<=0 ) return false;
+		return true;
+	}
+
+	public void Place( HdBatch part, Vector3 origin, Rotation rotation, bool solid, bool mirror, Func<Vector3,float> contour, byte surface = 0, bool door = false,bool covered = false,bool ceiling = false )
 	{
 		foreach ( var (texture,triangles) in part.buffers )
 		{
-			var list = Buffer(texture);
+			// A sloped or cut-away upper floor may only cover part of a ceiling.
+			// Give that floor depth priority without moving either collision mesh.
+			var list = Buffer(ceiling && texture<HdMaterial.BlendBase ? HdMaterial.CeilingBase+texture+1 : texture);
 			int start = list.Count;
 			for ( int i = 0; i < triangles.Count; i++ )
 			{
 				var v = triangles[mirror ? i/3*3+2-i%3 : i];
-				if ( mirror ) { v.Position.x *= -1; v.Normal.x *= -1; v.Tangent.x *= -1; }
+				if ( mirror ) { v.Position.x *= -1; v.Normal.x *= -1; }
 				v.Position = origin + rotation*v.Position;
 				if ( contour != null ) v.Position.z += contour(v.Position);
 				v.Normal = rotation*v.Normal;
-				v.Tangent = rotation*v.Tangent;
 				list.Add(v);
 				if ( solid && i%3 == 2 )
 				{
 					byte slot = part.faceSurfaces.GetValueOrDefault((texture,i-2),surface);
+					if ( door && slot == byte.MaxValue ) slot = surface;
 					if ( slot != byte.MaxValue ) Collision(list[start+i-2].Position,list[start+i-1].Position,list[start+i].Position,slot);
 				}
 			}
+			if ( covered ) list.RemoveRange(start,list.Count-start);
 		}
 	}
 
@@ -250,73 +307,107 @@ internal sealed partial class HdBatch
 		Indices.Add(i); Indices.Add(i+1); Indices.Add(i+2);
 	}
 
-	readonly List<(int Material,HdVertex[] Vertices,int[] Indices,BBox Bounds)> uploads = new();
+	sealed class Draw
+	{
+		public HdMaterial.Mode Mode;
+		public BBox Bounds;
+		public int[] Indices;
+		public WorldVertex[] World;
+		public RigVertex[] Rig;
+		public readonly List<(int Id,int Start,int End)> Images = new();
+	}
+	readonly List<Draw> uploads = new();
 
 	// Only called on completed static batches, before publishing to the scene.
-	public void PrepareBuffers()
+	public void PrepareBuffers(HdMaterial materials,bool skinned=false)
 	{
-		foreach ( var (id,list) in buffers.OrderBy(pair=>pair.Key) )
+		foreach ( var group in buffers.Where(pair=>pair.Value.Count>0).OrderBy(pair=>pair.Key)
+			.GroupBy(pair=>materials.RenderMode(pair.Key)) )
 		{
-			if ( list.Count == 0 ) continue;
-			// Consecutive triangle fans reuse most vertices. Compact in place
-			// without merging UV, colour, normal or skin seams.
-			var indices = new int[list.Count];
-			var box = new BBox(list[0].Position,list[0].Position);
-			int count = 0;
-			for ( int i=0; i<list.Count; i++ )
+			var point = group.First().Value[0].Position;
+			var draw = new Draw { Mode = group.Key, Bounds = new BBox(point,point),
+				Indices = new int[group.Sum(pair=>pair.Value.Count)] };
+			int index=0,total=0;
+			foreach ( var (id,list) in group )
 			{
-				var v = list[i];
-				int match = -1;
-				for ( int j=count-1; j>=0 && j>=count-4; j-- )
+				// Consecutive triangle fans reuse most vertices. Compact in place
+				// without merging UV, colour, normal or skin seams.
+				int count = 0;
+				for ( int i=0; i<list.Count; i++ )
 				{
-					var other = list[j];
-					if ( other.Position.Equals(v.Position) && other.Normal.Equals(v.Normal) &&
-						other.UV.Equals(v.UV) && other.Surface.Equals(v.Surface) &&
-						other.Tangent.Equals(v.Tangent) && other.Bones.Equals(v.Bones) && other.Weights.Equals(v.Weights) )
-					{ match = j; break; }
+					var v = list[i];
+					int match = -1;
+					for ( int j=count-1; j>=0 && j>=count-4; j-- )
+					{
+						var other = list[j];
+						if ( other.Position.Equals(v.Position) && other.Normal.Equals(v.Normal) &&
+							other.UV.Equals(v.UV) && other.Packed.Equals(v.Packed) &&
+							other.Bones.Equals(v.Bones) && other.Weights.Equals(v.Weights) )
+						{ match = j; break; }
+					}
+					if ( match<0 )
+					{
+						list[match=count++] = v;
+						draw.Bounds = draw.Bounds.AddPoint(v.Position);
+					}
+					draw.Indices[index++] = match+total;
 				}
-				if ( match<0 )
-				{
-					list[match=count++] = v;
-					box = box.AddPoint(v.Position);
-				}
-				indices[i] = match;
+				draw.Images.Add((HdMaterial.TextureId(id),total,total+count));
+				total += count;
 			}
-			list.RemoveRange(count,list.Count-count);
-			uploads.Add((id,list.ToArray(),indices,box));
-			list.Clear();
-			list.TrimExcess();
+			if ( skinned ) draw.Rig = new RigVertex[total];
+			else draw.World = new WorldVertex[total];
+			int slot = 0;
+			foreach ( var (_,list) in group )
+			{
+				var (_,start,end) = draw.Images[slot++];
+				for ( int i=start; i<end; i++ )
+				{
+					var v = list[i-start];
+					if ( skinned ) draw.Rig[i] = new RigVertex { Position=v.Position,Normal=v.Normal,
+						UV=v.UV,Packed=v.Packed,Bones=v.Bones,Weights=v.Weights };
+					else draw.World[i] = new WorldVertex { Position=v.Position,Normal=v.Normal,UV=v.UV,Packed=v.Packed };
+				}
+				list.Clear();
+				list.TrimExcess();
+			}
+			uploads.Add(draw);
 		}
 		buffers.Clear();
 	}
 
-	public IEnumerable<int> Upload(ModelBuilder model,HdMaterial materials)
+	public IEnumerable<int> Upload(ModelBuilder model,HdMaterial materials,BBox? bounds=null)
 	{
-		int size = 0;
-		foreach ( var (id,vertices,indices,bounds) in uploads )
+		foreach ( var draw in uploads )
 		{
-			var mesh = new Mesh(materials.Get(id)) { Bounds = bounds };
-			mesh.CreateVertexBuffer(vertices.Length,vertices);
-			mesh.CreateIndexBuffer(indices.Length,indices);
+			foreach ( var (id,start,end) in draw.Images )
+			{
+				var image = materials.Image(id);
+				if ( draw.World != null )
+					for ( int i=start; i<end; i++ ) draw.World[i].Image = image;
+				else
+					for ( int i=start; i<end; i++ ) draw.Rig[i].Image = image;
+			}
+			var mesh = new Mesh(materials.Get(draw.Mode)) { Bounds = bounds ?? draw.Bounds };
+			if ( draw.World != null ) mesh.CreateVertexBuffer(draw.World.Length,draw.World);
+			else mesh.CreateVertexBuffer(draw.Rig.Length,draw.Rig);
+			mesh.CreateIndexBuffer(draw.Indices.Length,draw.Indices);
 			model.AddMesh(mesh);
-			size += vertices.Length+1024;
-			if ( size >= 60000 ) { size = 0; yield return 0; }
+			draw.World=null;
+			draw.Rig=null;
+			draw.Indices=null;
+			yield return 0;
 		}
 		uploads.Clear();
 	}
 	public bool HasBuffers => uploads.Count > 0;
 
-	public bool Build( ModelBuilder model, HdMaterial materials, BBox? bounds = null )
+	public bool Build( ModelBuilder model, HdMaterial materials, BBox? bounds = null,bool skinned=false )
 	{
-		foreach ( var (id,list) in buffers )
-		{
-			if ( list.Count == 0 ) continue;
-			var mesh = new Mesh( materials.Get(id) ) { Bounds = bounds ?? BBox.FromPoints( list.Select( v => v.Position ).ToArray() ) };
-			mesh.CreateVertexBuffer( list.Count,list.ToArray() );
-			mesh.CreateIndexBuffer( list.Count,Enumerable.Range(0,list.Count).ToArray() );
-			model.AddMesh( mesh );
-		}
+		PrepareBuffers(materials,skinned);
+		if ( !HasBuffers ) return false;
+		foreach ( var _ in Upload(model,materials,bounds) ) {}
 		if ( Points.Count != 0 ) AddCollision(model);
-		return buffers.Count > 0;
+		return true;
 	}
 }

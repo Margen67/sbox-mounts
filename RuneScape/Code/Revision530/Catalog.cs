@@ -10,11 +10,18 @@ internal sealed class CatalogEntry( int id )
 	public int Animation = -1;
 	public bool Opens;
 	public readonly List<string> Actions = new();
-	public string Title => string.IsNullOrWhiteSpace( Name ) || Name == "null" ? id.ToString("D5") : $"{id:D5} {Name}";
+	public string Title => (Weapon ? "Weapon " : Item ? "Item " : "Object ") + (string.IsNullOrWhiteSpace( Name ) || Name == "null" ? id.ToString("D5") : $"{id:D5} {Name}");
 	public int[] Models = [];
 	public Dictionary<int,int> Colors;
 	public Vector3 Scale = Vector3.One, Offset;
-	public bool Contour, Mirror, Weapon, Item, Melee, Shadow = true;
+	public string PlacedModel(int shape) => Shapes != null && Shapes.TryGetValue(shape,out int part) && Models[0] != part
+		? $"models/objects/{Id:D5}_{shape:D2}.vmdl" : Model;
+	public CatalogEntry Variant(int part) => new(Id) { Models = [part], Colors = Colors, Textures = Textures, Name = Name,
+		Scale = Scale, Offset = Offset, Mirror = Mirror, Animation = Animation };
+	public int WallOffset = 16;
+	public int ContourType, ContourAmount;
+	public bool Contour => ContourType != 0;
+	public bool Mirror, Weapon, Item, Melee, Shadow = true;
 	public int RangedMax, AttackSequence;
 	public int BlockWalk = 2;
 	public int Width = 1, Length = 1, Sound = -1, Range, DelayMin, DelayMax, AttackTicks;
@@ -55,6 +62,9 @@ internal sealed class CatalogEntry( int id )
 					entry.Mirror = form.Mirror;
 					entry.Textures = form.Textures;
 					entry.Shapes = form.Shapes;
+					entry.Animation = form.Animation;
+					entry.ContourType = form.ContourType;
+					entry.ContourAmount = form.ContourAmount;
 					break;
 				}
 			}
@@ -125,8 +135,11 @@ internal sealed class CatalogEntry( int id )
 			{
 				case 1:
 					// Typed models are alternatives for different placements.
+					// RT4 keeps the first detail set when all floors are visible.
+					int count = r.Byte();
+					if ( Models.Length != 0 ) { r.Skip(count*3); break; }
 					int selected = -1;
-					for ( int n = r.Byte(); n > 0; n-- )
+					for ( int n = count; n > 0; n-- )
 					{
 						int mesh = r.Short(), shape = r.Byte();
 						(Shapes ??= new())[shape] = mesh;
@@ -134,7 +147,11 @@ internal sealed class CatalogEntry( int id )
 					}
 					if ( selected >= 0 ) Models = [selected];
 					break;
-				case 5: Models = r.Shorts( r.Byte() ); break;
+				case 5:
+					int size = r.Byte();
+					if ( Models.Length != 0 ) r.Skip(size*2);
+					else Models = r.Shorts(size);
+					break;
 				case 2: Name = r.Text(); break;
 				case >= 30 and <= 34:
 					string action = r.Text();
@@ -170,12 +187,17 @@ internal sealed class CatalogEntry( int id )
 					DelayMin = r.Short(); DelayMax = r.Short(); Range = r.Byte();
 					RandomSounds = r.Shorts( r.Byte() );
 					break;
-				case 21: Contour = true; break;
+				case 21: ContourType = 1; break;
+				case 81: ContourType = 2; ContourAmount = r.Byte()*256; break;
+				case 93: ContourType = 3; ContourAmount = r.Short(); break;
+				case 94: ContourType = 4; break;
+				case 95: ContourType = 5; break;
 				case 18: case 22: case 23: case 64: case 73:
-				case 82: case >= 89 and <= 91: case >= 94 and <= 97: break;
-				case 19: case 28: case 29: case 39: case 69: case 75: case 81: case 101: r.Skip( 1 ); break;
+				case 82: case >= 89 and <= 91: case 96: case 97: break;
+				case 28: WallOffset = r.Byte(); break;
+				case 19: case 29: case 39: case 69: case 75: case 101: r.Skip( 1 ); break;
 				case 24: Animation = r.Short(); break;
-				case 60: case 68: case 93: case 102: r.Skip( 2 ); break;
+				case 60: case 68: case 102: r.Skip( 2 ); break;
 				case 99: case 100: r.Skip( 3 ); break;
 				case 249: Params( r ); break;
 				default: throw new InvalidDataException( $"Scenery {id}: opcode {op}" );

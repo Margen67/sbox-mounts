@@ -50,6 +50,8 @@ public sealed class RuneScapeMount : BaseGameMount
 		}
 		Spawns.Clear();
 		Floors = new Floors( reader );
+		foreach ( var id in Floors.Sizes.Keys )
+			context.Add(ResourceType.Texture,$"textures/{id:D5}.vtex",new CacheTexture(id));
 		Atlas = new WorldAtlas(Reader(),Floors);
 		Materials = new HdMaterial( reader,Floors );
 		RegionKeys = RegionData.Keys( reader );
@@ -81,6 +83,10 @@ public sealed class RuneScapeMount : BaseGameMount
 			if ( !entry.Item )
 			{
 				Objects.Add( entry.Id,entry );
+				if ( entry.Animation is >=0 and <65535 && entry.Shapes != null )
+					foreach ( var (shape,part) in entry.Shapes )
+						if ( part != entry.Models[0] && models.ContainsKey(part) )
+							context.Add(ResourceType.Model,entry.PlacedModel(shape),new CacheModel(entry.Id,entry:entry.Variant(part)));
 				foreach ( int sound in entry.RandomSounds.Append(entry.Sound) )
 					if ( sound >= 0 && reader.Table(4).ContainsKey(sound) && sounds.Add(sound) )
 						context.Add( ResourceType.Sound,$"sounds/{sound:D5}.vsnd",new CacheSound(sound) );
@@ -197,5 +203,14 @@ internal sealed class NpcPrefab( NpcDefinition definition ) : ResourceLoader<Run
 			npc.Mover = mover;
 		}
 		return builder.Create();
+	}
+}
+
+internal sealed class CacheTexture(int id) : ResourceLoader<RuneScapeMount>
+{
+	protected override object Load()
+	{
+		int size = Host.Floors.Sizes[id];
+		return Texture.Create(size,size).WithData(new HdTexture(Host.Reader(),Host.Floors).Read(id)).WithMips().Finish();
 	}
 }

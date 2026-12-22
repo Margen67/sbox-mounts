@@ -210,6 +210,8 @@ public sealed partial class RuneNpc : BaseNpc, Component.IPressable
 		return !trace.Hit || trace.GameObject?.GetComponentInParent<PlayerController>() == player;
 	}
 
+	Vector3 lastGroundCheck;
+	TimeUntil recheckGround;
 	protected override void OnFixedUpdate()
 	{
 		if ( IsProxy ) return;
@@ -224,8 +226,10 @@ public sealed partial class RuneNpc : BaseNpc, Component.IPressable
 		// Leave airborne and frozen bodies under physics control.
 		if ( !Mobile && !Attackable ) return;
 		if ( Mobile && stream.IsValid() && !Swimmer && !PhysicsCarrier.IsValid() && Mover.MotionEnabled &&
-			Mover.Velocity.z is <=0 and >=-100 )
+			Mover.Velocity.z is <=0 and >=-100 && (recheckGround || IsAirborne || !Mover.Velocity.IsNearlyZero() || lastGroundCheck != WorldPosition) )
 		{
+			lastGroundCheck = WorldPosition;
+			recheckGround = 0.2f;
 			var floor = Scene.Trace.Ray(WorldPosition+Vector3.Up*3,WorldPosition-Vector3.Up*6)
 				.IgnoreGameObjectHierarchy(GameObject).WithoutTags("trigger","npc","playercontroller").Run();
 			if ( floor.Hit && floor.Normal.z>0.65f )
@@ -287,9 +291,10 @@ public sealed partial class RuneNpc : BaseNpc, Component.IPressable
 			PlayerController nearest = null;
 			Vector3 heading = default;
 			float distance = Math.Max( 480, Reach + 16 );
-			foreach ( var player in Scene.GetAllComponents<PlayerController>() )
+			IEnumerable<PlayerController> players = stream.IsValid() ? stream.Players : Scene.GetAllComponents<PlayerController>();
+			foreach ( var player in players )
 			{
-				if ( !Aggressive && player != attacker ) continue;
+				if ( !player.IsValid() || !Aggressive && player != attacker ) continue;
 				float d = WorldPosition.Distance( player.WorldPosition );
 				if ( !player.Active || d >= distance ) continue;
 				if ( !Visible(player) && player != attacker ) continue;

@@ -9,6 +9,7 @@ public sealed class RegionMusic : Component
 	Task<byte[]> rendering;
 	SoundFile track;
 	int current = -1, requested = -1;
+	int lastRegion = -1, id = -1;
 
 	internal void Initialize( RuneScapeMount source )
 	{
@@ -28,7 +29,11 @@ public sealed class RegionMusic : Component
 	{
 		if ( mount == null || !Scene.Camera.IsValid() ) return;
 		var (x,y) = RegionStream.Region(Scene.Camera.WorldPosition);
-		int id = tracks.GetValueOrDefault(x*256+y,-1);
+		if ( lastRegion != x*256+y )
+		{
+			lastRegion = x*256+y;
+			id = tracks.GetValueOrDefault(lastRegion,-1);
+		}
 		if ( rendering != null )
 		{
 			if ( !rendering.IsCompleted ) return;

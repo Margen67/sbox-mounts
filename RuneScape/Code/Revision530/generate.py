@@ -30,14 +30,9 @@ def emit(name, default, rows, per_texture=False):
 
 emit("Floor", 0, ((key, surfaces.index(name)) for key, name in textures.items()))
 emit("Model", 0, ((k, surfaces.index(v["surfaces"][0])) for k, v in models.items() if "surfaces" in v))
-emit("Secondary", 0, ((k, surfaces.index(v["surfaces"][1])) for k, v in models.items() if len(v.get("surfaces", [])) > 1))
 for name, field, default in [
     ("Seam", "visualSeamWidth", 0.0), ("Caps", "visualCaps", None),
     ("BaseHeight", "visualBaseSeamHeight", 0.0), ("Underside", "visualUndersideWidth", 0.0),
-    ("Lift", "groundLift", 0.0), ("Contour", "groundContour", False), ("Skip", "skip", False),
-    ("Tint", "tintTextures", False), ("Smooth", "smoothTextures", False),
-    ("Untextured", "flatColorTextures", False), ("Opaque", "opaqueTextures", False),
-    ("Separate", "separateTextures", False), ("Opacity", "opacityScale", 1.0)
 ]:
     emit(name, default, ((k, v[field]) for k, v in models.items() if field in v), field.endswith("Textures"))
 emit("TwoSided", False, ((k, v.get("twoSided", v.get("twoSidedTextures", False))) for k, v in models.items()), True)

@@ -5,6 +5,7 @@ public sealed partial class RegionStream
 	[ConVar("rs.debug_distance",ConVarFlags.Saved,Min=1,Max=8192)]
 	public static float DebugDistance { get; set; } = 320;
 	static string filters = "";
+	static string[] selections = [];
 	[ConVar("rs.debug_ids", Help="Comma-separated objects, entities, models, textures, npcs or all. Use off to clear.")]
 	public static string DebugIds
 	{
@@ -18,13 +19,14 @@ public sealed partial class RegionStream
 				Log.Error("rs.debug_ids expects models,npcs,entities,objects,textures or all. Use off to clear.");
 				return;
 			}
-			filters = string.Join(",",ids.Distinct());
+			selections = ids.Distinct().ToArray();
+			filters = string.Join(",",selections);
 		}
 	}
 	internal static bool Debugging => filters.Length > 0;
 	static string Named(int id,string name) => string.IsNullOrWhiteSpace(name) || name == "null" ? id.ToString() : $"{id} ({name})";
 
-	[ConCmd("rs.position")]
+	[ConCmd("rs.getpos")]
 	public static void PositionReport()
 	{
 		var scene = Game.ActiveScene;
@@ -74,6 +76,21 @@ public sealed partial class RegionStream
 	[ConCmd("rs.teleport")]
 	public static void Teleport( string region, int y = -1, int plane = 0 )
 	{
+		if ( string.IsNullOrWhiteSpace(region) ) { Log.Warning("Expected a region name, ID, or coordinates"); return; }
+		if ( region.Contains(',') || region.Contains('_') )
+		{
+			var fields = region.Split([',','_'],StringSplitOptions.TrimEntries);
+			int floor = y < 0 ? plane : y;
+			if ( fields.Length is < 2 or > 3 || !int.TryParse(fields[0],out _) ||
+				!int.TryParse(fields[1],out y) || y < 0 ||
+				fields.Length == 3 && !int.TryParse(fields[2],out floor) )
+			{
+				Log.Warning("Expected x,y[,floor] or x_y[_floor]");
+				return;
+			}
+			region = fields[0];
+			plane = floor;
+		}
 		var scene = Game.ActiveScene;
 		var stream = scene?.GetAllComponents<RegionStream>().FirstOrDefault();
 		var player = scene?.GetAllComponents<PlayerController>().FirstOrDefault(p => p.Active && !p.IsProxy);
@@ -141,12 +158,16 @@ public sealed partial class RegionStream
 		}
 	}
 
+	internal readonly List<PlayerController> Players = new();
 	protected override void OnFixedUpdate()
 	{
-		foreach ( var gone in safe.Keys.Where(p => !p.IsValid()).ToArray() ) safe.Remove(gone);
+		Players.Clear();
+		foreach ( var gone in safe.Keys ) if ( !gone.IsValid() ) safe.Remove(gone);
 		foreach ( var player in Scene.GetAllComponents<PlayerController>() )
 		{
-			if ( !player.Active || player.IsProxy ) continue;
+			if ( !player.Active ) continue;
+			Players.Add(player);
+			if ( player.IsProxy ) continue;
 			var pos = player.WorldPosition;
 			if ( Ready(Region(pos)) ) { safe[player] = pos; continue; }
 			if ( !safe.TryGetValue(player,out var last) ) safe[player] = last = pos;
@@ -200,7 +221,7 @@ public sealed partial class RegionStream
 		if ( !Scene.Camera.IsValid() || Screen.Height < 16 || Screen.Width < 1 ) return;
 		var camera = Scene.Camera;
 		if ( !Debugging && !Input.MouseCursorVisible && (sign == null || signTime) && !idScreen.IsValid() ) return;
-		var ids = filters.Split(',');
+		var ids = selections;
 		bool Show(string id) => ids.Contains("all") || ids.Contains(id);
 		var draws = new List<(string Text,Vector2 Position,Color Tint)>();
 		void Print(string text,Vector2 pos,Color color) => draws.Add((text,pos,color));
@@ -366,7 +387,7 @@ public sealed class WorldAction : Component, Component.IPressable
 	Rotation rotation;
 	int angle, shape, replacement;
 	bool open, door, fence;
-	TimeUntil restore;
+	int generation;
 	Model original;
 
 	internal void Setup(RegionStream owner,CatalogEntry entry,(int,int,int) tile,int direction,int type,
@@ -443,7 +464,7 @@ public sealed class WorldAction : Component, Component.IPressable
 	void Open(Vector3 position,int direction)
 	{
 		open = true;
-		restore = 500*0.6f;
+		_ = AutoClose(++generation);
 		WorldPosition = position;
 		WorldRotation = Rotation.FromYaw(-90*direction);
 		if ( replacement > 0 && Sandbox.Mounting.Directory.Get("2009scape") is RuneScapeMount mount &&
@@ -463,8 +484,9 @@ public sealed class WorldAction : Component, Component.IPressable
 		if ( original.IsValid() && GetComponent<ModelRenderer>() is { } renderer ) renderer.Model = original;
 	}
 
-	protected override void OnUpdate()
+	async Task AutoClose(int opened)
 	{
-		if ( open && restore ) Close();
+		await GameTask.DelaySeconds(500*0.6f);
+		if ( this.IsValid() && open && opened==generation ) Close();
 	}
 }
