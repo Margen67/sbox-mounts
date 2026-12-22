@@ -6,8 +6,9 @@ global using System.Threading.Tasks;
 
 namespace RuneScape;
 
-internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry entry = null ) : ResourceLoader<RuneScapeMount>
+internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry entry = null ) : ResourceLoader<RuneScapeMount>, ITitleProvider
 {
+	public string Title => npc?.Title ?? entry?.Title ?? $"Part {id:D5}";
 	[ConVar("rs.interpolate",ConVarFlags.Saved,Help="Interpolate cache animation keys on newly loaded models.")]
 	public static bool Interpolate { get; set; } = true;
 
@@ -132,10 +133,10 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 				for ( int frame = 0; frame < poses.Length; frame++ )
 				{
 					var pose = poses[frame];
-					var next = poses[(frame+1)%poses.Length];
+					var next = poses[frame+1 < poses.Length ? frame+1 : name is "idle" or "walk" ? 0 : frame];
 					for ( int t = 0; t < ticks[frame]; t+=stride )
 					{
-						if ( !Interpolate )
+						if ( !Interpolate || t == 0 || pose == next )
 						{
 							animation.AddFrame(pose);
 							continue;
@@ -152,7 +153,7 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 				Log.Warning( $"Model {id}, sequence {sequence}: {e.Message}" );
 			}
 		}
-		MakeMesh( rig, Host.Floors ).Build( model, Host.Materials, animationBounds );
+		MakeMesh( rig, Host.Floors ).Build( model, Host.Materials, animationBounds,skinned:true );
 		return model.Create();
 	}
 
@@ -165,7 +166,11 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 		var batch = new HdBatch();
 		// Keep cache flat faces and sharp creases. Smooth only connected
 		// triangles sharing a source vertex, including across palette seams.
-		bool Smooth(int i) => !rig.Flat[i] || SurfaceRules.Smooth(rig.SourceModels[i],rig.Textures[i]);
+		bool Smooth(int i) => !rig.Flat[i];
+		// A horizontal, untextured quad at the origin cannot form a vertical wall.
+		// These placement markers must not become visible ceiling panels.
+		if ( wall && faces == 2 && positions.Count == 4 && positions.All(v=>v.z==0) &&
+			rig.Textures.All(id=>id<0) ) return batch;
 		var normals = new Vector3[faces];
 		var adjacent = new List<int>[positions.Count];
 		for ( int i = 0; i < faces; i++ )
@@ -181,17 +186,14 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 		{
 			var (a, b, c, color) = rig.Faces[i];
 			int texture = rig.Textures[i];
-			if ( SurfaceRules.Skip(rig.SourceModels[i]) || floors.Flipped.Contains(texture) ) continue;
+			if ( floors.Flipped.Contains(texture) ) continue;
 			int source = rig.SourceModels[i];
-			if ( SurfaceRules.Untextured(source,texture) ) texture = -1;
 			int alpha = rig.Alpha[i];
-			alpha = 255-(int)((255-alpha)*SurfaceRules.Opacity(source));
-			if ( SurfaceRules.Opaque(source,texture) ) alpha = 0;
 			int material = alpha > 0 ? HdMaterial.BlendBase+texture+1 : texture;
 			var target = batch.Buffer(material);
 			batch.Mark(material,target.Count,rig.SourceModels[i]);
 			var tint = Tint( color );
-			if ( texture >= 0 && !SurfaceRules.Tint(source,texture) )
+			if ( texture >= 0 )
 			{
 				var rgb = floors.Modulate( texture,new Vector3(tint.x,tint.y,tint.z) );
 				tint = new Vector4(rgb.x,rgb.y,rgb.z,1);

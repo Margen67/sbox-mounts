@@ -39,10 +39,7 @@ The origin is tile 3232,3232. Each region is 64 tiles square. The active window 
 | `rs.teleport Varrock` | Travel to a named map |
 | `rs.teleport 50 50` or `rs.teleport 12850` | Travel by region coordinates or packed region ID |
 | `rs.teleport 3218 3283 2` | Travel to tile X Y and optional floor 0–3. The floor defaults to 0 |
-| `rs.cursed true` | Overlay point sampling on the filtered image |
-| `rs.nearest_opacity 0.25` | Point sample weight from 0 to 1 |
-| `rs.filtered_opacity 1` | Filtered sample weight from 0 to 1 |
-| `rs.position` | Print tile, nearest plane, region, packed ID, local tile, world position and camera pitch and yaw |
+| `rs.getpos` | Print tile, nearest plane, region, packed ID, local tile, world position and camera pitch and yaw |
 | `rs.debug_ids models,npcs` | Show a case-insensitive comma-separated selection of models, npcs, entities, objects and textures |
 | `rs.debug_ids all` | Show all categories, cursor details and missing interaction warnings |
 | `rs.debug_ids off` | Clear the selection |
@@ -54,7 +51,7 @@ The origin is tile 3232,3232. Each region is 64 tiles square. The active window 
 
 ## Map selector and travel
 
-Use quotes around multiword destinations, for example `rs.teleport "Grand Exchange"`. Compact aliases still work with this command. The selector uses the spell's landing tile and plane. Travel moves the player immediately and holds them while collision loads. It searches outward if the target is obstructed. Numeric region travel starts at the center. Previews read terrain and walls from the original world map in index 23 without label or icon layers. Paddewwa uses the surface above its dungeon.
+Use quotes around multiword destinations, for example `rs.teleport "Grand Exchange"`. Numeric coordinates also accept commas and underscores, as in `rs.teleport 3218,3283,2` or `rs.teleport 50_50`. Compact aliases still work with this command. The selector uses the spell's landing tile and plane. Travel moves the player immediately and holds them while collision loads. It searches outward if the target is obstructed. Numeric region travel starts at the center. Previews read terrain and walls from the original world map in index 23 without label or icon layers. Paddewwa uses the surface above its dungeon.
 
 | Source | Names |
 | --- | --- |
@@ -103,8 +100,10 @@ Revision-specific code lives in [Code/Revision530](Code/Revision530). Edit [mode
 
 Use the s&box profiler to inspect `RS streaming` on the scene thread and `RS prepare` and `RS collision` on worker threads. A five-second Lumbridge capture in RuneScape Preview with warm disk data had a 1.56 ms median and 25.59 ms p95 for streaming, with one 188 ms spike. This includes scene integration and spawning. It does not measure the whole frame or guarantee a frame rate.
 
+The texture browser uses `mount://2009scape/textures/00000.vtex` and other five-digit IDs. Each batch groups triangles by render mode. The shader reads the resident texture by bindless index. Vertex colours use gamma-encoded RGBA8 with linear alpha. Static upload vertices omit skin weights and indices. Neither layout needs tangents. The mount uses standard s&box lighting. Interpolation uses the sequence durations in 20 ms units and holds the final pose of non-looping clips.
+
 The static scene uses triangle meshes, including seam repairs. The generated surface table selects a material per face. The `rs_passable` tag suppresses player movement collision and leaves weapon traces intact. Dynamic sandbox props keep simulatable shapes because ModelBuilder triangle meshes cannot be physically simulated. Mass uses a bulk estimate of 0.004 kg per cubic inch of model bounds, clamped to 0.05–10,000 kg. Ragdolls distribute this total across their bodies.
 
 To reproduce the streaming benchmark, load Lumbridge in a fresh isolated editor scene, place a camera at (0,0,170), and measure 330 calls to Scene.GameTick at 1/60 second. Wait 16 ms between calls outside the timer. At tick 190 move the camera 3200 units along Vector3.Left. Compare the maximum time before and after the move, total tick time, number of ticks above 33 ms and number of loaded regions. This measures scene ticks, not GPU frames. Cache warmth, hardware and other editor activity affect the result.
 
-For a smoke test, check the Grand Exchange clerks 6528–6531, kill NPCs 1, 180 and 1918 on a level surface, inspect the hands and knees, and spawn object NPC 233 to check the fishing animation. Check that door 36846 closes on its original tile and portal 2465 returns to tile 2983,3292. Use `rs.position` when reporting a bad tile or interaction.
+For a smoke test, check the Grand Exchange clerks 6528–6531, kill NPCs 1, 180 and 1918 on a level surface, inspect the hands and knees, and spawn object NPC 233 to check the fishing animation. Check that door 36846 closes on its original tile and portal 2465 returns to tile 2983,3292. Use `rs.getpos` when reporting a bad tile or interaction.

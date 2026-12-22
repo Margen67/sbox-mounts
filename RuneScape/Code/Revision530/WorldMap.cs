@@ -122,28 +122,28 @@ public sealed partial class RegionStream : Component
 		if ( Networking.IsHost )
 			foreach ( var player in Scene.GetAllComponents<PlayerController>() )
 				if ( player.Active ) Include(Region(player.WorldPosition));
-		foreach ( var key in loaded.Keys.Where( k => !wanted.Contains(k) ).ToArray() )
+		foreach ( var key in loaded.Keys )
 		{
+			if ( wanted.Contains(key) ) continue;
 			loaded[key]?.Destroy();
 			loaded.Remove(key);
 			Forget(key);
 		}
 		foreach ( var key in regions.Keys.Where( k => !wanted.Any( w => Math.Abs(k.Item1-w.Item1)<=1 && Math.Abs(k.Item2-w.Item2)<=1 ) ).ToArray() )
 			regions.Remove(key);
-		foreach ( var (spawn,actor) in actors.ToArray() )
+		foreach ( var (spawn,actor) in actors )
 		{
 			if ( wanted.Contains((spawn.X>>6,spawn.Y>>6)) ) continue;
 			if ( actor.IsValid() && wanted.Contains(Region(actor.WorldPosition)) ) continue;
 			if ( actor.IsValid() ) actor.Destroy();
 			actors.Remove(spawn);
 		}
-		if ( regions.GetValueOrDefault(center) is { } data )
+		if ( environment != center && regions.GetValueOrDefault(center) is { } data )
 		{
-			if ( environment != center ) waterDirty = true;
+			waterDirty = true;
 			environment = center;
 			var tint = Rgb(data.Sun);
 			sun.WorldRotation = Rotation.LookAt( -data.Direction.Normal );
-			Scene.RenderAttributes.Set("RSSun",data.Direction.Normal);
 			sun.LightColor = tint*data.Diffuse;
 			ambient.Color = tint*data.Ambient;
 			fog.Color = Rgb(data.Fog);
@@ -157,17 +157,10 @@ public sealed partial class RegionStream : Component
 			fog.ColorSource = FogColorSource.Constant;
 			horizon.Set( "g_vHorizon", new Vector3(fog.Color.r,fog.Color.g,fog.Color.b) );
 		}
-		if ( Scene.Camera.IsValid() && environment.HasValue ) Scene.Camera.BackgroundColor = fog.Color;
+		if ( Scene.Camera.IsValid() && environment.HasValue && Scene.Camera.BackgroundColor != fog.Color ) Scene.Camera.BackgroundColor = fog.Color;
 	}
 
 	static Color Rgb( int value ) => new( (value>>16&255)/255f,(value>>8&255)/255f,(value&255)/255f );
-
-	[ConVar("rs.cursed", ConVarFlags.Saved)]
-	public static bool Cursed { get; set; }
-	[ConVar("rs.filtered_opacity", ConVarFlags.Saved, Min=0, Max=1)]
-	public static float FilteredOpacity { get; set; } = 1;
-	[ConVar("rs.nearest_opacity", ConVarFlags.Saved, Min=0, Max=1)]
-	public static float NearestOpacity { get; set; } = 0.25f;
 
 	bool waterDirty = true;
 	Texture waterField;
@@ -184,6 +177,7 @@ public sealed partial class RegionStream : Component
 		for ( int b=0; b<3; b++ )
 		{
 			if ( regions.GetValueOrDefault((left+a,bottom+b)) is not { } area ) continue;
+			var terrain = new WorldTerrain(mount,regions,left+a,bottom+b);
 			for ( int x=0; x<64; x++ )
 			for ( int y=0; y<64; y++ )
 			{
@@ -191,7 +185,11 @@ public sealed partial class RegionStream : Component
 				if ( !Water(tile) ) continue;
 				var pixel = waterPixels.AsSpan(((b*64+y)*FieldSize+a*64+x)*16,16);
 				BitConverter.TryWriteBytes(pixel,tile.Height*WorldTerrain.Unit);
-				BitConverter.TryWriteBytes(pixel[4..],(area.Bed?[x,y].Height ?? tile.Height-512)*WorldTerrain.Unit);
+				// Include sloping beds even when the southwest corner is dry.
+				float bed = area.Bed == null ? tile.Height-512 : Math.Min(
+					Math.Min(terrain.Height(x,y,-1),terrain.Height(x+1,y,-1)),
+					Math.Min(terrain.Height(x,y+1,-1),terrain.Height(x+1,y+1,-1)));
+				BitConverter.TryWriteBytes(pixel[4..],bed*WorldTerrain.Unit);
 				BitConverter.TryWriteBytes(pixel[8..],(float)mount.Floors.Over[tile.Overlay].WaterColor);
 				BitConverter.TryWriteBytes(pixel[12..],1f);
 			}
@@ -215,13 +213,9 @@ public sealed partial class RegionStream : Component
 		if ( reader == null ) return;
 		using var profile = streaming.Start();
 		if ( refresh ) UpdateRegions();
-		Pump();
-		UpdateTravel();
-		if ( !Application.IsHeadless && Scene.Camera.IsValid() )
-		{
-			UpdateWaterField();
-			Scene.RenderAttributes.Set("RSTextureMix",new Vector2(FilteredOpacity,Cursed ? NearestOpacity : 0));
-		}
+		if ( integration != null || reading.Count != 0 || building.Count != 0 || wanted.Count != loaded.Count ) Pump();
+		if ( travel.Count != 0 ) UpdateTravel();
+		if ( waterDirty && !Application.IsHeadless && Scene.Camera.IsValid() ) UpdateWaterField();
 
 		for ( int i = 0; i < 2 && pending.Count != 0; i++ )
 		{
@@ -289,6 +283,39 @@ public sealed partial class RegionStream : Component
 		return false;
 	}
 
+	readonly record struct Part(HdBatch Batch,string Ids,int[] Textures,BBox Bounds);
+	// Completed source batches are immutable. Placements transform copies only.
+	readonly Dictionary<(int,int,bool),Part> sharedParts = new();
+	readonly Queue<(int,int,bool)> age = new();
+	int cachedVertices;
+
+	Part Source(Cache530 reader,CatalogEntry obj,int model,bool wall)
+	{
+		var key = (obj.Id,model,wall);
+		lock ( sharedParts )
+			if ( sharedParts.TryGetValue(key,out var cached) ) return cached;
+		var part = model < 0 ? obj : new CatalogEntry(obj.Id) { Models = [model], Colors = obj.Colors, Textures = obj.Textures,
+			Scale = obj.Scale,Offset = obj.Offset,Mirror = obj.Mirror };
+		var rig = new CacheRig(reader,null,part);
+		rig.Read(0);
+		var batch = CacheModel.MakeMesh(rig,mount.Floors,wall);
+		var result = new Part(batch,model >= 0 ? model.ToString() : string.Join(",",obj.Models),batch.TextureIds().ToArray(),rig.Positions.Count>0 ? BBox.FromPoints(rig.Positions) : default);
+		lock ( sharedParts )
+		{
+			if ( sharedParts.TryGetValue(key,out var cached) ) return cached;
+			sharedParts.Add(key,result);
+			age.Enqueue(key);
+			cachedVertices += batch.VertexCount;
+			while ( cachedVertices>400000 || age.Count>2048 )
+			{
+				var old = age.Dequeue();
+				cachedVertices -= sharedParts[old].Batch.VertexCount;
+				sharedParts.Remove(old);
+			}
+		}
+		return result;
+	}
+
 	sealed class Prepared
 	{
 		public readonly HdBatch Ground = new(), Liquid = new(), Scenery = new(), Decor = new(), Passable = new();
@@ -303,7 +330,7 @@ public sealed partial class RegionStream : Component
 
 	void Pump()
 	{
-		foreach ( var (key,task) in reading.ToArray() )
+		foreach ( var (key,task) in reading )
 		{
 			if ( !task.IsCompleted ) continue;
 			reading.Remove(key);
@@ -320,15 +347,22 @@ public sealed partial class RegionStream : Component
 				integration.Dispose();
 				integration = null;
 			}
-			else if ( !integration.MoveNext() )
+			else
 			{
-				integration.Dispose();
-				integration = null;
+				long begin = System.Diagnostics.Stopwatch.GetTimestamp();
+				double budget = Math.Clamp(4.0-Time.Delta*120,0.5,3);
+				do
+				{
+					if ( integration.MoveNext() ) continue;
+					integration.Dispose();
+					integration = null;
+					break;
+				} while ( System.Diagnostics.Stopwatch.GetElapsedTime(begin).TotalMilliseconds < budget );
 			}
 			if ( integration == null ) partialRoot = null;
 		}
 		if ( integration == null )
-		foreach ( var (key,task) in building.ToArray() )
+		foreach ( var (key,task) in building )
 		{
 			if ( !task.IsCompleted ) continue;
 			building.Remove(key);
@@ -362,13 +396,17 @@ public sealed partial class RegionStream : Component
 	{
 		using var profile = Sandbox.Diagnostics.ProfileScope.Open("RS prepare");
 		var reader = mount.Reader();
-		var parts = new Dictionary<(int,int,bool),HdBatch>();
+		var parts = new Dictionary<(int,int,bool),Part>();
 		var area = snapshot[(x,y)];
 		var terrain = new WorldTerrain(mount,snapshot,x,y);
 		var result = new Prepared();
 		for ( int plane = area.Bed == null ? 0 : -1; plane < 4; plane++ ) terrain.Ground(result.Ground,result.Liquid,plane);
 		var scenery = result.Scenery;
 		var decor = result.Decor;
+		var walls = new Dictionary<(int,int,int),int>();
+		foreach ( var loc in area.Locations )
+			if ( loc.Shape is 0 or 2 && mount.Objects.TryGetValue(loc.Id,out var wallType) )
+				walls[(loc.X,loc.Y,loc.Plane)] = wallType.WallOffset;
 		foreach ( var loc in area.Locations )
 		{
 			if ( !mount.Objects.TryGetValue(loc.Id,out var obj) || loc.Plane >= 4 ) continue;
@@ -379,26 +417,42 @@ public sealed partial class RegionStream : Component
 			float v = loc.Y + ((loc.Angle&1)==0 ? obj.Length : obj.Width)*0.5f;
 			float h = terrain.Height(u,v,loc.Plane);
 			int source = model < 0 ? obj.Models.FirstOrDefault() : model;
-			var origin = WorldTerrain.Local(u,v,h+SurfaceRules.Lift(source));
+			var origin = WorldTerrain.Local(u,v,h);
 			if ( obj.Sound >= 0 || obj.RandomSounds.Length > 0 )
 				result.Sounds.Add((obj,origin));
 			if ( model < 0 && obj.Models.Length == 0 ) continue;
-			bool animate = obj.Animation is >= 0 and < 65535 && obj.Models.Length > 0 && (model < 0 || obj.Models[0] == model);
+			bool animate = obj.Animation is >= 0 and < 65535 && obj.Models.Length > 0;
 			var tile = (x*64+loc.X,y*64+loc.Y,loc.Plane);
 			bool interact = IsDoor(obj) || Portals.ContainsKey(obj.Id) || Special.ContainsKey(tile) ||
 				obj.Actions.Any(TravelAction) || obj.Id == 18493;
-			string ids = model >= 0 ? model.ToString() : string.Join(",",obj.Models);
 			bool wall = loc.Shape is 0 or 1 or 2 or 3 or 9;
-			if ( !parts.TryGetValue((obj.Id,model,wall),out var mesh) )
+			if ( !parts.TryGetValue((obj.Id,model,wall),out var cached) )
 			{
-				var part = model < 0 ? obj : new CatalogEntry(obj.Id) { Models = [model], Colors = obj.Colors, Textures = obj.Textures,
-					Scale = obj.Scale,Offset = obj.Offset,Mirror = obj.Mirror };
-				var rig = new CacheRig(reader,null,part);
-				rig.Read(0);
-				parts[(obj.Id,model,wall)] = mesh = CacheModel.MakeMesh(rig,mount.Floors,wall);
+				parts[(obj.Id,model,wall)] = cached = Source(reader,obj,model,wall);
 			}
-			result.Labels.Add((origin,obj,ids,mesh.TextureIds().ToArray(),tile));
-			float Contour( Vector3 pos ) => (terrain.Height(pos.y/WorldTerrain.TileSize,-pos.x/WorldTerrain.TileSize,loc.Plane)-h)*WorldTerrain.Unit;
+			var mesh = cached.Batch;
+			result.Labels.Add((origin,obj,cached.Ids,cached.Textures,tile));
+			float Contour(Vector3 pos)
+			{
+				float a = pos.y/WorldTerrain.TileSize, b = -pos.x/WorldTerrain.TileSize;
+				float floor = terrain.Height(a,b,loc.Plane);
+				float delta = (floor-h)*WorldTerrain.Unit;
+				float z = pos.z-origin.z;
+				if ( obj.ContourType==2 )
+				{
+					float limit = cached.Bounds.Maxs.z*obj.ContourAmount/65536f;
+					return limit>0 ? delta*Math.Max(0,1-z/limit) : 0;
+				}
+				if ( obj.ContourType is 4 or 5 )
+				{
+					if ( loc.Plane>=3 ) return 0;
+					float above = terrain.Height(a,b,loc.Plane+1);
+					float height = cached.Bounds.Size.z;
+					if ( obj.ContourType==4 ) return (above-h)*WorldTerrain.Unit-height;
+					return height>0 ? delta+z*((above-floor)*WorldTerrain.Unit/height-1) : delta;
+				}
+				return delta;
+			}
 			bool solid = SurfaceRules.Passable(source) || loc.Shape switch
 			{
 				22 => obj.BlockWalk == 1,
@@ -411,16 +465,34 @@ public sealed partial class RegionStream : Component
 				// LocType translates after rotation. CacheRig includes this offset for inventory models.
 				var offset = obj.Offset*WorldTerrain.Unit;
 				var placed = origin+offset-rot*offset;
+				if ( loc.Shape is 5 or 6 or 8 )
+				{
+					bool diagonal = loc.Shape != 5;
+					float distance = walls.GetValueOrDefault((loc.X,loc.Y,loc.Plane),16)*WorldTerrain.Unit;
+					placed += Rotation.FromYaw(-90*loc.Angle) * (diagonal ? new Vector3(1,1,0)*0.5f : Vector3.Left) * distance;
+				}
+				if ( obj.ContourType==3 )
+				{
+					float dx=(obj.ContourAmount&255)/64f,dy=(obj.ContourAmount>>8)/64f;
+					float sw=terrain.Height(u-dx,v-dy,loc.Plane),se=terrain.Height(u+dx,v-dy,loc.Plane);
+					float nw=terrain.Height(u-dx,v+dy,loc.Plane),ne=terrain.Height(u+dx,v+dy,loc.Plane);
+					var normal=new Vector3(dy>0 ? (Math.Min(nw,ne)-Math.Min(sw,se))/(256*dy) : 0,
+						dx>0 ? (Math.Min(sw,nw)-Math.Min(se,ne))/(256*dx) : 0,1).Normal;
+					rot = Rotation.FromToRotation(Vector3.Up,normal)*rot;
+					placed.z += (Math.Min(sw+ne,se+nw)*0.5f-h)*WorldTerrain.Unit;
+				}
 				if ( (animate || interact) && !mirror )
 				{
 					var local = new HdBatch();
-					local.Place(mesh,Vector3.Zero,Rotation.Identity,solid || interact,false,null,mount.Doors.GetValueOrDefault(obj.Id).Metal ? (byte)2 : SurfaceFor(obj));
+					local.Place(mesh,Vector3.Zero,Rotation.Identity,solid || interact,false,null,mount.Doors.GetValueOrDefault(obj.Id).Metal ? (byte)2 : SurfaceFor(obj),IsDoor(obj));
 					result.Dynamic.Add((obj,placed,rot,local,solid || interact,tile,angle,loc.Shape));
 				}
 				else
 				{
 					var batch = SurfaceRules.Passable(source) ? result.Passable : obj.Shadow ? scenery : decor;
-					batch.Place(mesh,placed,rot,solid,mirror,obj.Contour || SurfaceRules.Contour(source) ? Contour : null,SurfaceFor(obj));
+					bool panel = mesh.CeilingPanel(out float height);
+					bool covered = panel && loc.Plane<3 && terrain.HasFloor(loc.X,loc.Y,loc.Plane+1,placed.z+height,obj.Contour);
+					batch.Place(mesh,placed,rot,solid,mirror,obj.Contour && obj.ContourType!=3 ? Contour : null,SurfaceFor(obj),covered:covered,ceiling:panel);
 					batch.RecordPlacement(result.Labels.Count-1);
 				}
 			}
@@ -430,11 +502,11 @@ public sealed partial class RegionStream : Component
 		var textureIds = result.Passable.TextureIds().Concat(result.Ground.TextureIds()).Concat(result.Liquid.TextureIds()).Concat(scenery.TextureIds()).Concat(decor.TextureIds())
 			.Concat(result.Dynamic.SelectMany(item => item.Mesh.TextureIds()));
 		mount.Materials.Prepare(reader,textureIds);
-		result.Ground.PrepareBuffers();
-		result.Liquid.PrepareBuffers();
-		scenery.PrepareBuffers();
-		decor.PrepareBuffers();
-		result.Passable.PrepareBuffers();
+		result.Ground.PrepareBuffers(mount.Materials);
+		result.Liquid.PrepareBuffers(mount.Materials);
+		scenery.PrepareBuffers(mount.Materials);
+		decor.PrepareBuffers(mount.Materials);
+		result.Passable.PrepareBuffers(mount.Materials);
 		result.Passable.Cook();
 		result.Ground.Cook();
 		scenery.Cook();
@@ -472,9 +544,9 @@ public sealed partial class RegionStream : Component
 			var go = new GameObject(root,true,obj.Title);
 			go.LocalPosition = origin;
 			go.LocalRotation = rotation;
-			if ( SurfaceRules.Passable(obj.Shapes?.GetValueOrDefault(shape,-1) ?? obj.Models.FirstOrDefault()) ) go.Tags.Add("rs_passable");
+			if ( !IsDoor(obj) && SurfaceRules.Passable(obj.Shapes?.GetValueOrDefault(shape,-1) ?? obj.Models.FirstOrDefault()) ) go.Tags.Add("rs_passable");
 			bool animated = obj.Animation is >= 0 and < 65535 && obj.Models.Length > 0;
-			string path = $"mount://2009scape/{obj.Model}";
+			string path = $"mount://2009scape/{obj.PlacedModel(shape is >=5 and <=8 ? 4 : shape == 11 ? 10 : shape)}";
 			var model = animated && mount.GetByPath(path) != null ? Model.Load(path) : null;
 			if ( model.IsValid() && !model.IsError )
 			{

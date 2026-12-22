@@ -145,16 +145,19 @@ public sealed class TestWeapon : BaseCombatWeapon
 			arms.RenderOptions.Game = false;
 			arms.RenderOptions.Overlay = true;
 			arms.UseAnimGraph = false;
-			arms.Sequence.Name = "Punching_Pose";
+			arms.Sequence.Name = "bindPose";
 			arms.PlaybackRate = 0;
 			arms.CreateBoneObjects = true;
-			arms.LocalPosition = new Vector3(8,0,-3);
+			arms.LocalPosition = new Vector3(3,-0.5f,0);
 			var grip = arms.GetBoneObject("hold_R");
 			if ( grip.IsValid() ) mesh.SetParent(grip,false);
 		}
 		// The finger row follows local Z on hold_R. Native handles run along X.
 		mesh.LocalRotation = Rotation.FromPitch(-90);
-		mesh.LocalPosition = mesh.LocalRotation * -(socket ??= FindSocket());
+		float scale = firstPerson && Melee ? 0.64f : 1;
+		mesh.LocalScale = Vector3.One*scale;
+		mesh.LocalPosition = mesh.LocalRotation * -(socket ??= FindSocket()) * scale;
+		if ( firstPerson ) mesh.LocalPosition += new Vector3(-1.5f,0,-0.3f);
 		go.Enabled = true;
 		return go;
 	}
@@ -171,7 +174,10 @@ public sealed class TestWeapon : BaseCombatWeapon
 		}
 		if ( !Melee ) return;
 		Swing();
-		var hit = BulletTrace( AimRay, 80, 4 ).UseHitboxes().Run();
+		var trace = BulletTrace(AimRay,80,0).UseHitboxes();
+		var hit = trace.Run();
+		if ( !hit.Hit ) hit = trace.Radius(4).Run();
+		ShootEffects(new ShotEffect(hit.HitPosition,hit.Hit,hit.Normal,hit.GameObject,hit.Surface));
 		if ( hit.Hit ) ShootBullet( hit, 10, 0 );
 	}
 
@@ -189,7 +195,8 @@ public sealed class TestWeapon : BaseCombatWeapon
 	protected override void OnUpdate()
 	{
 		base.OnUpdate();
-		if ( Pickup.IsValid() ) Pickup.Enabled = !IsHeld;
+		if ( Pickup.IsValid() && Pickup.Enabled == IsHeld ) Pickup.Enabled = !IsHeld;
+		if ( IsHeld && arms.IsValid() ) AttackMotion.View(arms,motion,swung);
 		if ( !Pickup.IsValid() || !IsHeld || motion == null || swung>=motion.Duration )
 		{
 			ReleasePose();
@@ -199,7 +206,6 @@ public sealed class TestWeapon : BaseCombatWeapon
 		posedBody = HolderRenderer;
 		posing = true;
 		motion.Apply(HolderRenderer,swung);
-		motion.Apply(arms,swung);
 		swung += Time.Delta;
 	}
 
@@ -207,7 +213,6 @@ public sealed class TestWeapon : BaseCombatWeapon
 	{
 		if ( !posing ) return;
 		if ( posedBody.IsValid() ) posedBody.ClearPhysicsBones();
-		if ( arms.IsValid() ) arms.ClearPhysicsBones();
 		posedBody = null;
 		posing = false;
 	}

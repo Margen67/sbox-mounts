@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory() as temp:
             for delta in (-1, 0, 1):
                 p = round(pitch*2048/360)
                 a = (round((yaw+180)*2048/360)+delta) % 2048
-                # rs.position reports feet. Use the same 60-unit eye offset in both transforms.
+                # rs.getpos reports feet. Use the same 60-unit eye offset in both transforms.
                 eye = [round(v*128/46.75) for v in (y, -x, -z-60)]
                 row = eye + [p, a]
                 cp, sp = math.cos(p*math.pi/1024), math.sin(p*math.pi/1024)
