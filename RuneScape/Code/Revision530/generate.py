@@ -5,8 +5,16 @@ from pathlib import Path
 root = Path(__file__).parent
 models = json.loads((root / "models.json").read_text())
 textures = json.loads((root / "textures.json").read_text())
+# Keep the numeric slots used by object and door fallbacks stable.
 surfaces = ["default", "wood", "metal", "grass", "dirt", "glass", "fabric", "ceramic"]
+slots = {name: i for i, name in enumerate(surfaces)}
+for name in [*textures.values(), *(v["surfaces"][0] for v in models.values() if "surfaces" in v)]:
+    slots.setdefault(name, len(slots))
+
 lines = ["namespace RuneScape;", "", "internal static class SurfaceRules", "{"]
+
+
+lines.extend(["    public static readonly string[] Names = " + json.dumps(list(slots)) + ";", ""])
 
 
 def emit(name, default, rows, per_texture=False):
@@ -28,8 +36,8 @@ def emit(name, default, rows, per_texture=False):
     lines.extend(["        _ => " + json.dumps(default) + ("f" if kind == "float" else "") + ",", "    };", ""])
 
 
-emit("Floor", 0, ((key, surfaces.index(name)) for key, name in textures.items()))
-emit("Model", 0, ((k, surfaces.index(v["surfaces"][0])) for k, v in models.items() if "surfaces" in v))
+emit("Floor", 0, ((key, slots[name]) for key, name in textures.items()))
+emit("Model", 0, ((k, slots[v["surfaces"][0]]) for k, v in models.items() if "surfaces" in v))
 for name, field, default in [
     ("Seam", "visualSeamWidth", 0.0), ("Caps", "visualCaps", None),
     ("BaseHeight", "visualBaseSeamHeight", 0.0), ("Underside", "visualUndersideWidth", 0.0),
