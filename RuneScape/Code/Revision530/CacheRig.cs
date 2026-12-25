@@ -161,6 +161,7 @@ internal sealed partial class CacheRig( Cache530 cache, NpcDefinition npc, Catal
 
 	void Mesh( int id, Vector3 translation )
 	{
+		if ( RuneScapeMount.Marker(id) ) return;
 		var bytes = cache.Group( 7, id );
 		bool modern = bytes[^1] == 255 && bytes[^2] == 255;
 		var footer = new Buffer530( bytes, bytes.Length - (modern ? 23 : 18) );
@@ -174,7 +175,7 @@ internal sealed partial class CacheRig( Cache530 cache, NpcDefinition npc, Catal
 		var modes = modern && (flags & 1) != 0 ? r.Take( faces ) : new byte[faces];
 		var codes = r.Take( faces );
 		if ( priority == 255 ) r.Skip( faces );
-		if ( skins != 0 ) r.Skip( faces );
+		var faceGroups = skins != 0 ? r.Take(faces) : null;
 		if ( !modern && (flags & 1) != 0 ) modes = r.Take( faces );
 		var bones = labels == 1 ? r.Take( vertices ) : new byte[vertices];
 		var opacity = alpha != 0 ? r.Take( faces ) : new byte[faces];
@@ -238,9 +239,10 @@ internal sealed partial class CacheRig( Cache530 cache, NpcDefinition npc, Catal
 			int uv = texture < 0 ? -1 : !modern ? modes[i]>>2 : mapSize > 0 ? map.Byte()-1 : -1;
 			// RT4 GlModel drops triangleInfo 2. In the old format that bit
 			// instead indicates a texture reference.
-			if ( opacity[i] == 255 || (modern && modes[i] == 2) ) continue;
+			if ( opacity[i] == 255 && (faceGroups == null || entry?.Animation is not (>=0 and <65535) && npc?.ObjectNpc!=true) || (modern && modes[i] == 2) ) continue;
 			SourceModels.Add(id);
 			Alpha.Add( opacity[i] );
+			FaceGroups.Add(faceGroups == null ? -1 : faceGroups[i]);
 			if ( (uint)uv < textures && projections[uv] is { } project )
 			{
 				project.Include(raw[a]);
@@ -275,7 +277,18 @@ internal sealed partial class CacheRig( Cache530 cache, NpcDefinition npc, Catal
 		// Keep real floors, connected caps and textured foliage.
 		var tips = new Dictionary<(int,int,int),int>();
 		var hidden = new HashSet<int>();
-		if ( npc == null ) FindSheets(raw,offset,firstFace,hidden);
+		if ( npc == null )
+		{
+			FindSheets(raw,offset,firstFace,hidden);
+			// A lone black, downward marker amid textured canopy faces.
+			if ( Textures.Count-firstFace>4 && Textures.Skip(firstFace).Count(t=>t<0)==1 )
+			{
+				int i = Textures.FindIndex(firstFace,t=>t<0);
+				var (a0,b0,c0,hsl) = Faces[i];
+				var normal = Vector3.Cross(Positions[b0]-Positions[a0],Positions[c0]-Positions[a0]).Normal;
+				if ( hsl==0 && normal.z < -0.95f && Positions[a0].z>0 ) hidden.Add(i);
+			}
+		}
 		for ( int i=firstFace; i<Faces.Count; i++ )
 		{
 			var f = Faces[i];
@@ -308,7 +321,7 @@ internal sealed partial class CacheRig( Cache530 cache, NpcDefinition npc, Catal
 				Math.Max(pa.Distance(pb),Math.Max(pb.Distance(pc),pc.Distance(pa)))<=24 &&
 				Math.Abs(pa.x+pb.x+pc.x)<=8 && Math.Abs(pa.z+pb.z+pc.z)<=8;
 			if ( !hidden.Contains(i) && (npc == null || !pivot && !marker && !(Textures[i]<0 && npc.ObjectNpc && Corner(pa) && Corner(pb) && Corner(pc))) ) continue;
-			Faces.RemoveAt(i); Flat.RemoveAt(i); Alpha.RemoveAt(i); Mapping.RemoveAt(i);
+			Faces.RemoveAt(i); Flat.RemoveAt(i); Alpha.RemoveAt(i); FaceGroups.RemoveAt(i); Mapping.RemoveAt(i);
 			SourceModels.RemoveAt(i); Textures.RemoveAt(i);
 			for ( int j=i; j<Faces.Count; j++ )
 				if ( Projected.Remove(j+1,out var uv) ) Projected[j]=uv;
@@ -339,7 +352,10 @@ internal sealed partial class CacheRig( Cache530 cache, NpcDefinition npc, Catal
 			else if ( hold == 0 ) ticks[0] = 1;
 		}
 		var poses = new Transform[ticks.Length][];
-		for ( int i = 0; i < ticks.Length; i++ ) poses[i] = Pose( cache.File( 0, r.Short(), ids[i] ) );
+		var opacity = new Dictionary<int,int[]>();
+		for ( int i = 0; i < ticks.Length; i++ )
+			poses[i] = Pose(cache.File(0,r.Short(),ids[i]),opacity,i,ticks.Length);
+		if ( opacity.Count>0 && (entry != null || npc?.ObjectNpc==true) && Clips[0].Id==id ) BuildOpacity(id,opacity,ticks);
 		return (ticks, poses);
 	}
 
@@ -354,7 +370,7 @@ internal sealed partial class CacheRig( Cache530 cache, NpcDefinition npc, Catal
 		return bases[id] = kinds.Select( (kind, i) => ((int)kind, r.Take( lengths[i] )) ).ToArray();
 	}
 
-	Transform[] Pose( Buffer530 frame )
+	Transform[] Pose(Buffer530 frame,Dictionary<int,int[]> opacity,int key,int countKeys)
 	{
 		// Track the pivot and forward/up endpoints alongside each group's vertices.
 		var clouds = new Dictionary<int, double[][]>();
@@ -404,6 +420,17 @@ internal sealed partial class CacheRig( Cache530 cache, NpcDefinition npc, Catal
 				pending = null;
 				continue;
 			}
+			if ( kind == 5 )
+			{
+				foreach ( int label in labels )
+				{
+					if ( !opacity.TryGetValue(label,out var track) ) opacity[label] = track = new int[countKeys];
+					track[key] += values[0]*8;
+				}
+				continue;
+			}
+			if ( kind is not (1 or 2 or 3) && unsupported.Add(kind) )
+				Log.Warning($"Unsupported animation transform {kind} in {entry?.Title ?? npc?.Title}");
 			foreach ( int label in labels )
 			{
 				if ( !clouds.TryGetValue( label, out var points ) ) continue;

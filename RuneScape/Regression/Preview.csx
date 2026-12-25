@@ -8,7 +8,7 @@ var root=new GameObject(true,"RS preview 381");
 root.Flags|=GameObjectFlags.NotSaved;
 root.WorldTransform=new Transform(new Vector3(0,0,100));
 var mount=Sandbox.Mounting.Directory.Get("2009scape");
-var path="mount://2009scape/entities/weapons/01277.prefab";
+var path="mount://2009scape/entities/weapons/weapon_01277.prefab";
 var file=PrefabFile.Load(path);
 if(file==null)return "Missing sword";
 var go=GameObject.Clone(path,new CloneConfig(new Transform(Vector3.Zero)));

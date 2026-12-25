@@ -63,9 +63,9 @@ public sealed class RuneScapeMount : BaseGameMount
 		var sounds = new HashSet<int>();
 		int items = 0;
 		int props = 0, actors = 0, scenery = 0, weapons = 0, objectNpcs = 0;
-		foreach ( var entry in CatalogEntry.Read( reader ) )
+		foreach ( var entry in CatalogEntry.Read( reader ).OrderBy(e=>e.Id) )
 		{
-			bool visible = entry.Models.Any( m => models.ContainsKey( m ) && !Empty.Contains( m ) );
+			bool visible = entry.Models.Any( m => models.ContainsKey( m ) && (!Empty.Contains(m) || entry.Animation is >=0 and <65535 && !Marker(m)) );
 			if ( visible ) context.Add( ResourceType.Model, entry.Model, new CacheModel( entry.Id, entry: entry ) );
 			if ( visible && entry.Item && entry.Id==1381 )
 			foreach ( var (title,maximum) in CombatSpellPrefab.All() )
@@ -91,9 +91,10 @@ public sealed class RuneScapeMount : BaseGameMount
 					if ( sound >= 0 && reader.Table(4).ContainsKey(sound) && sounds.Add(sound) )
 						context.Add( ResourceType.Sound,$"sounds/{sound:D5}.vsnd",new CacheSound(sound) );
 			}
+			if ( !visible && entry.Models.Length>0 && entry.Models.All(Empty.Contains) ) continue;
 			var entity = new CatalogPrefab( entry, visible );
 			entity.Tags.Add( entry.Weapon ? "weapon" : "item" );
-			context.Add( ResourceType.PrefabFile, $"entities/{entry.Path}.prefab", entity );
+			context.Add( ResourceType.PrefabFile, $"entities/{entry.Category}/{(entry.Weapon ? "weapon" : "object")}_{entry.Id:D5}.prefab", entity );
 			if ( entry.Weapon ) weapons++; else scenery++;
 		}
 		foreach ( int id in models.Keys )
@@ -102,7 +103,7 @@ public sealed class RuneScapeMount : BaseGameMount
 			context.Add( ResourceType.Model, $"models/parts/{id:D5}.vmdl", new CacheModel( id ) );
 			props++;
 		}
-		foreach ( var definition in definitions.Values )
+		foreach ( var definition in definitions.Values.OrderBy(n=>n.Id) )
 		{
 			if ( !definition.Models.Any( m => !Empty.Contains( m ) ) ) continue;
 			context.Add( ResourceType.Model, definition.Model, new CacheModel( definition.Id, definition ) );
@@ -110,7 +111,7 @@ public sealed class RuneScapeMount : BaseGameMount
 			{
 				var item = new ObjectNpcPrefab( definition );
 				item.Tags.Add( "item" );
-				context.Add( ResourceType.PrefabFile, $"entities/object_npcs/{definition.Prefab}.prefab", item );
+				context.Add( ResourceType.PrefabFile, $"entities/object_npcs/npc_{definition.Prefab}.prefab", item );
 				objectNpcs++;
 				continue;
 			}
@@ -121,7 +122,7 @@ public sealed class RuneScapeMount : BaseGameMount
 			}
 			var prefab = new NpcPrefab( definition );
 			prefab.Tags.Add( "npc" );
-			context.Add( ResourceType.PrefabFile, $"entities/npcs/{definition.Prefab}.prefab", prefab );
+			context.Add( ResourceType.PrefabFile, $"entities/npcs/npc_{definition.Prefab}.prefab", prefab );
 			actors++;
 		}
 		Log.Info( $"Loaded {definitions.Count} definitions: {actors} NPCs, {objectNpcs} object NPCs, {scenery} objects, {items} item models, {weapons} weapons and {props} props" );
@@ -131,9 +132,10 @@ public sealed class RuneScapeMount : BaseGameMount
 
 	// Revision 530 placeholders with no visible triangles. Avoid decompressing
 	// every mesh during startup just to identify the empty entries.
-	static readonly HashSet<int> Empty =
+	internal static bool Marker(int model) => model is 596 or 9062;
+	internal static readonly HashSet<int> Empty =
 	[
-		1077, 1105, 2214, 2215, 4420, 4873, 6318, 6511, 6932, 7630, 9294, 11549, 11583, 14158, 14182,
+		596, 1077, 1105, 2214, 2215, 4420, 4873, 6318, 6511, 6932, 7630, 9062, 9294, 11549, 11583, 14158, 14182,
 		14774, 14775, 15553, 15554, 15555, 15556,
 		16510, 17617, 18277, 18328, 18481, 18483, 18595,
 		20063, 22160, 23856, 25362, 25363, 26699, 26844, 26876, 27749, 27841, 27917, 28002,

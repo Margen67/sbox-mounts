@@ -74,6 +74,14 @@ internal sealed partial class CacheRig
 				attached++;
 				if ( external.Max()>4 && external.Min() < -4 ) branches++;
 			}
+			// A flat underside spanning whole tiles below the base is a projection plane.
+			if ( open>=3 && bounds.Size.y<0.01f && bounds.Mins.y>0 &&
+				bounds.Size.x>=128 && bounds.Size.z>=128 && bounds.Size.x%128==0 && bounds.Size.z%128==0 &&
+				patch.Count<Faces.Count-first && points.Any(p=>p.y<0) )
+			{
+				removed.UnionWith(patch);
+				continue;
+			}
 			if ( open<3 || attached>2 ) continue;
 			if ( attached>0 && branches==attached ) { removed.UnionWith(patch); continue; }
 			var body = Enumerable.Range(first,Faces.Count-first).Where(i=>!patch.Contains(i)).SelectMany(Corners).ToArray();
