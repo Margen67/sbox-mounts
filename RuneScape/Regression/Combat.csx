@@ -38,7 +38,7 @@ Pose(null,0);
 var rest=socket.WorldPosition;
 bool moved=false;
 foreach(var n in new[]{"spells/wind_strike","spells/ice_barrage","spells/miasmic_blitz","00841","01277"}){
-var path="mount://2009scape/entities/weapons/"+n+".prefab";
+var path="mount://2009scape/entities/weapons/"+(n.Contains("/") ? n : "weapon_"+n)+".prefab";
 if(mount.GetByPath(path)==null){result.Add(n+" missing");continue;}
 var file=PrefabFile.Load(path);if(file==null){result.Add(n+" null");continue;}var go=GameObject.Clone(path,new CloneConfig(new Transform(Vector3.Zero)));
 var w=go.Components.GetAll<Component>().First(c=>c.GetType().Name=="TestWeapon");

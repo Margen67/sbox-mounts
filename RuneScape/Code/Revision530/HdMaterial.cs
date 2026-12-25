@@ -2,8 +2,8 @@ namespace RuneScape;
 
 internal sealed class HdMaterial( Cache530 cache, Floors floors )
 {
-	public const int BlendBase = 65536, OverlayBase = 131072, GroundBase = 196608, CeilingBase = 262144;
-	Texture water;
+	public const int BlendBase = 65536, OverlayBase = 131072, GroundBase = 196608, CeilingBase = 262144, AnimatedBase = 327680, FadeBase = 393216;
+	Texture water, waterfall;
 	readonly System.Collections.Concurrent.ConcurrentDictionary<int,byte> resident = new();
 	readonly System.Collections.Concurrent.ConcurrentDictionary<int,byte> decoding = new();
 	readonly HdTexture textures = new( cache,floors );
@@ -27,14 +27,17 @@ internal sealed class HdMaterial( Cache530 cache, Floors floors )
 	}
 	readonly Dictionary<int,(Texture Color,Vector2 Scroll)> images = new();
 	readonly Dictionary<int,Material> materials = new();
-	public enum Mode { Solid, Cutout, Blend, Overlay, Water, Ceiling }
+	public enum Mode { Solid, Cutout, Blend, Overlay, Water, Ceiling, Animated, Terrain, Fade, Waterfall }
 	public static int TextureId(int key) => key<BlendBase ? key : key%BlendBase-1;
 	public Mode RenderMode(int key)
 	{
 		int id = TextureId(key);
 		if ( floors.Effects.GetValueOrDefault(id)==4 ) return Mode.Water;
+		if ( key>=FadeBase ) return Mode.Fade;
+		if ( floors.Effects.GetValueOrDefault(id)==5 ) return Mode.Waterfall;
+		if ( key>=AnimatedBase ) return Mode.Animated;
 		if ( key>=CeilingBase ) return Mode.Ceiling;
-		if ( key>=GroundBase ) return Mode.Solid;
+		if ( key>=GroundBase ) return Mode.Terrain;
 		if ( key>=OverlayBase ) return Mode.Overlay;
 		if ( key>=BlendBase ) return Mode.Blend;
 		return id>=0 && !floors.Opaque.Contains(id) ? Mode.Cutout : Mode.Solid;
@@ -47,10 +50,21 @@ internal sealed class HdMaterial( Cache530 cache, Floors floors )
 		var mat = Material.Create($"2009scape/{mode}.vmat","shaders/2009scape/shade.shader");
 		mat.Attributes.Set("NeedsLightProbe",true);
 		mat.Attributes.Set("UsesBakedLightingFromProbe",true);
-		if ( mode == Mode.Ceiling ) mat.Set("g_flLayer",-1f);
+		// Keep the terrain passes behind coplanar scenery even when pitched vertically.
+		if ( mode == Mode.Ceiling ) mat.Set("g_flLayer",-5f);
+		if ( mode == Mode.Terrain ) mat.Set("g_flLayer",-4f);
+		if ( mode == Mode.Fade ) mat.Set("g_flLayer",-3f);
+		if ( mode == Mode.Overlay ) mat.Set("g_flLayer",-2f);
 		if ( mode == Mode.Cutout ) mat.SetFeature("F_ALPHA_TEST",1);
-		if ( mode is Mode.Blend or Mode.Overlay or Mode.Water ) mat.SetFeature("F_TRANSLUCENT",1);
-		if ( mode is Mode.Blend or Mode.Overlay ) mat.Set("g_flLayer",mode==Mode.Overlay ? 2f : 1f);
+		if ( mode is Mode.Blend or Mode.Overlay or Mode.Water or Mode.Fade or Mode.Waterfall ) mat.SetFeature("F_TRANSLUCENT",1);
+		if ( mode == Mode.Blend ) mat.Set("g_flLayer",1f);
+		if ( mode==Mode.Waterfall )
+		{
+			mat.SetFeature("F_WATERFALL",1);
+			waterfall ??= Texture.Create(64,4224).WithData(HdTexture.Water(true)).Finish();
+			mat.Set("g_tRidged",waterfall);
+			mat.Set("g_flRSUnit",WorldTerrain.Unit);
+		}
 		if ( mode==Mode.Water )
 		{
 			mat.SetFeature("F_WATER_SURFACE",1);
@@ -81,6 +95,8 @@ internal sealed class HdMaterial( Cache530 cache, Floors floors )
 			resident.TryAdd(id,0);
 			prepared.TryRemove(id,out _);
 		}
+		if ( floors.Effects.GetValueOrDefault(id)==5 )
+			return new Vector3(resource.Color.Index,floors.EffectArgs.GetValueOrDefault(id),0);
 		return new Vector3(resource.Color.Index,resource.Scroll.x,resource.Scroll.y);
 	}
 }
@@ -149,14 +165,14 @@ internal sealed partial class HdBatch
 		return list;
 	}
 
-	readonly Dictionary<(int Material,int Start),byte> faceSurfaces = new();
+	readonly Dictionary<(int Material,int Start),SurfaceRules.Rule> faceSurfaces = new();
 	readonly Dictionary<int,float> widths = new();
 
 	public void ReverseFace(int material)
 	{
 		var list = buffers[material];
 		int first = list.Count;
-		faceSurfaces[(material,first)] = byte.MaxValue;
+		faceSurfaces[(material,first)] = new(Solid:0);
 		for ( int i=1; i<=3; i++ )
 		{
 			var vertex = list[first-i];
@@ -165,19 +181,17 @@ internal sealed partial class HdBatch
 		}
 	}
 
-	public void Mark( int material,int start,int model )
+	public void Mark( int material,int start,int model,SurfaceRules.Rule rule )
 	{
-		int texture = material >= HdMaterial.BlendBase ? material-HdMaterial.BlendBase-1 : material;
-		byte surface = !SurfaceRules.Solid(model) ? byte.MaxValue :
-			SurfaceRules.Floor(texture);
-		if ( SurfaceRules.Caps(model) != null || SurfaceRules.BaseHeight(model) > 0 || SurfaceRules.Underside(model) > 0 )
+		if ( rule != default ) faceSurfaces[(material,start)] = rule;
+		var patch = SurfaceRules.PatchFor(model);
+		if ( patch == null ) return;
+		if ( patch.Boundaries || patch.BaseHeight > 0 || patch.UndersideWidth > 0 )
 		{
 			if ( !repair.TryGetValue(model,out var faces) ) repair[model] = faces = new();
 			faces.Add((material,start));
 		}
-		if ( surface == 0 ) surface = SurfaceRules.Model(model);
-		if ( surface != 0 ) faceSurfaces[(material,start)] = surface;
-		float width = SurfaceRules.Seam(model);
+		float width = patch.Width;
 		if ( width > 0 ) widths[material] = width*WorldTerrain.Unit;
 	}
 
@@ -188,7 +202,7 @@ internal sealed partial class HdBatch
 		foreach ( var (material,width) in widths )
 		{
 			var list = buffers[material];
-			var edges = new Dictionary<(Vector3,Vector3),(HdVertex A,HdVertex B,byte Slot)>();
+			var edges = new Dictionary<(Vector3,Vector3),(HdVertex A,HdVertex B,SurfaceRules.Rule Slot)>();
 			for ( int i = 0; i < list.Count; i++ )
 			{
 				var a = list[i];
@@ -239,7 +253,7 @@ internal sealed partial class HdBatch
 		return true;
 	}
 
-	public void Place( HdBatch part, Vector3 origin, Rotation rotation, bool solid, bool mirror, Func<Vector3,float> contour, byte surface = 0, bool door = false,bool covered = false,bool ceiling = false )
+	public void Place( HdBatch part, Vector3 origin, Rotation rotation, bool solid, bool mirror, Func<Vector3,float> contour, byte surface = 0, bool covered = false,bool ceiling = false )
 	{
 		foreach ( var (texture,triangles) in part.buffers )
 		{
@@ -255,11 +269,10 @@ internal sealed partial class HdBatch
 				if ( contour != null ) v.Position.z += contour(v.Position);
 				v.Normal = rotation*v.Normal;
 				list.Add(v);
-				if ( solid && i%3 == 2 )
+				if ( i%3 == 2 )
 				{
-					byte slot = part.faceSurfaces.GetValueOrDefault((texture,i-2),surface);
-					if ( door && slot == byte.MaxValue ) slot = surface;
-					if ( slot != byte.MaxValue ) Collision(list[start+i-2].Position,list[start+i-1].Position,list[start+i].Position,slot);
+					var rule = part.faceSurfaces.GetValueOrDefault((texture,i-2));
+					Contact(list[start+i-2].Position,list[start+i-1].Position,list[start+i].Position,rule,solid,surface);
 				}
 			}
 			if ( covered ) list.RemoveRange(start,list.Count-start);
@@ -279,6 +292,8 @@ internal sealed partial class HdBatch
 	public Model CollisionModel { get; private set; }
 	public void Cook()
 	{
+		passable?.Cook();
+		if ( hazards != null ) foreach ( var group in hazards.Values ) group.Cook();
 		if ( Points.Count == 0 ) return;
 		using var scope = cook.Start();
 		var model = Model.Builder;
@@ -316,6 +331,7 @@ internal sealed partial class HdBatch
 		public RigVertex[] Rig;
 		public readonly List<(int Id,int Start,int End)> Images = new();
 	}
+	public Material OpacityMaterial;
 	readonly List<Draw> uploads = new();
 
 	// Only called on completed static batches, before publishing to the scene.
@@ -388,7 +404,7 @@ internal sealed partial class HdBatch
 				else
 					for ( int i=start; i<end; i++ ) draw.Rig[i].Image = image;
 			}
-			var mesh = new Mesh(materials.Get(draw.Mode)) { Bounds = bounds ?? draw.Bounds };
+			var mesh = new Mesh(draw.Mode == HdMaterial.Mode.Animated ? OpacityMaterial : materials.Get(draw.Mode)) { Bounds = bounds ?? draw.Bounds };
 			if ( draw.World != null ) mesh.CreateVertexBuffer(draw.World.Length,draw.World);
 			else mesh.CreateVertexBuffer(draw.Rig.Length,draw.Rig);
 			mesh.CreateIndexBuffer(draw.Indices.Length,draw.Indices);

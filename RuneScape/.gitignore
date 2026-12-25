@@ -8,3 +8,6 @@
 !/Regression/Regression.csproj
 /Regression/obj/
 /Regression/bin/
+
+/build/
+/Code/Revision530/SurfaceRules.g.cs

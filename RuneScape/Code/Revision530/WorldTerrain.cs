@@ -20,9 +20,6 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 		[64,128,0,128,0,0,64,0],Overlay[8],Overlay[7],Overlay[10],Overlay[9],[0,0,128,0,96,32,32,32]
 	];
 
-	// SceneGraph.OVERLAY_TRIANGLE_FLAGS is indexed by vertex, before rotation.
-	static readonly int[] ShoreMask = [0,5,9,12,3,6,9,24,6,29,30,30];
-
 	public static float Unit => RuneNpc.Size*42.5f/128;
 	public static float TileSize => 128*Unit;
 	public static Vector3 Origin( int x,int y ) => new Vector3( 3232-y*64,x*64-3232,0 )*TileSize;
@@ -46,6 +43,21 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 		float u = x-i, v = y-j;
 		return (Tile(i,j,p).Height*(1-u)+Tile(i+1,j,p).Height*u)*(1-v) +
 			(Tile(i,j+1,p).Height*(1-u)+Tile(i+1,j+1,p).Height*u)*v;
+	}
+
+	// Partial shoreline tiles also contain high dry corners. Only corners
+	// with positive water depth describe the height of the liquid.
+	public float WaterLevel(int x,int y)
+	{
+		float level = float.PositiveInfinity;
+		for ( int i=x; i<=x+1; i++ )
+		for ( int j=y; j<=y+1; j++ )
+		{
+			float h = Tile(i,j,0).Height;
+			if ( h>Tile(i,j,-1).Height ) level = Math.Min(level,h);
+		}
+		return float.IsPositiveInfinity(level) ? Math.Min(Math.Min(Tile(x,y,0).Height,Tile(x+1,y,0).Height),
+			Math.Min(Tile(x,y+1,0).Height,Tile(x+1,y+1,0).Height)) : level;
 	}
 
 	internal static Vector3 Linear( int rgb ) => new( MathF.Pow((rgb>>16&255)/255f,2.2f),
@@ -134,14 +146,16 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 		for ( int sx=-1; sx<=64; sx++ )
 		for ( int sy=-1; sy<=64; sy++ )
 		{
-			var bed = Tile(sx,sy,p);
-			if ( bed.Overlay==0 || bed.Shape==0 ) continue;
-			var outline = Overlay[bed.Shape];
+			var ground = Tile(sx,sy,0);
+			bool water = mount.Floors.Over.TryGetValue(ground.Overlay,out var over) &&
+				mount.Floors.Effects.GetValueOrDefault(over.Texture)==4;
+			if ( water && ground.Shape==0 ) continue;
+			// Match actual land vertices, including corners on neighbouring tiles.
+			var outline = Overlay[water ? ground.Shape : 0];
 			for ( int k=0; k<outline.Length; k+=2 )
 			{
-				if ( (ShoreMask[bed.Shape] & (1<<(k/2)))==0 ) continue;
 				int a=outline[k], b=outline[k+1];
-				for ( int turn=0; turn<bed.Rotation; turn++ ) (a,b)=(b,128-a);
+				for ( int turn=0; turn<ground.Rotation; turn++ ) (a,b)=(b,128-a);
 				shoreVertices.Add((sx*128+a,sy*128+b));
 			}
 		}
@@ -150,6 +164,7 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 		{
 			var tile = Tile(x,y,p);
 			if ( tile.Overlay == 0 && tile.Underlay == 0 ) continue;
+			bool hasOverlay = mount.Floors.Over.TryGetValue(tile.Overlay,out var top);
 			if ( p<0 )
 			{
 				// Underwater maps also contain land. Coincident land must only be emitted once.
@@ -157,6 +172,15 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 				bool wet = mount.Floors.Over.TryGetValue(surface.Overlay,out var cover) &&
 					mount.Floors.Effects.GetValueOrDefault(cover.Texture)==4;
 				if ( !wet ) continue;
+				if ( surface.Shape!=0 && mount.Floors.Over.TryGetValue(tile.Overlay,out var mask) &&
+					mask.Rgb==0xff00ff && mask.Texture<0 && mount.Floors.Under.TryGetValue(tile.Underlay,out var bedLayer) )
+				{
+					// Match the water footprint exactly, including its diagonal and
+					// mid-edge vertices. The inverse bed mask leaves cracks on slopes.
+					tile.Rotation = surface.Rotation;
+					Polygon(bedLayer,Underlay[surface.Shape],true);
+					continue;
+				}
 			}
 			if ( tile.Overlay==0 )
 			{
@@ -164,7 +188,6 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 				int Score(int i,int j) => Same(i,j)+Same(i,0)+Same(0,j);
 				tile.Rotation = Math.Abs(Score(1,-1)-Score(-1,1)) <= Math.Abs(Score(-1,-1)-Score(1,1)) ? 0 : 1;
 			}
-			bool hasOverlay = mount.Floors.Over.TryGetValue(tile.Overlay,out var top);
 			if ( (!hasOverlay || tile.Shape != 0) && mount.Floors.Under.TryGetValue(tile.Underlay,out var bottom) )
 			{
 				// RT4 emits an opaque base and ordered material passes at shared corners.
@@ -206,7 +229,8 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 			void Polygon( Floors.Layer layer,int[] shape,bool blend,bool pass = false,(int SW,int SE,int NW,int NE) keys = default )
 			{
 				bool water = mount.Floors.Effects.GetValueOrDefault(layer.Texture) == 4;
-				var list = (water ? liquid : batch).Buffer(pass ? HdMaterial.BlendBase+layer.Texture+1 : water || layer.Texture<0 ? layer.Texture : HdMaterial.GroundBase+layer.Texture+1);
+				float level = water && regions[(rx,ry)].Bed != null ? WaterLevel(x,y) : float.PositiveInfinity;
+				var list = (water ? liquid : batch).Buffer(pass ? HdMaterial.FadeBase+layer.Texture+1 : water ? layer.Texture : HdMaterial.GroundBase+layer.Texture+1);
 				var edge = blend && hasOverlay && top.Blend && top.Rgb != 0xff00ff && mount.Floors.Effects.GetValueOrDefault(top.Texture) != 4
 					? Underlay[tile.Shape] : null;
 				HdVertex Vertex( int k )
@@ -216,6 +240,7 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 					float u = x+a/128f, v = y+b/128f;
 					bool shore = p < 0 && shoreVertices.Contains((x*128+a,y*128+b));
 					float h = Height(u,v,shore ? 0 : p);
+					if ( water && Height(u,v,-1)<h ) h = Math.Min(level,h);
 					var normal = new Vector3( Height(u,v+1,p)-Height(u,v-1,p), Height(u-1,v,p)-Height(u+1,v,p),256 ).Normal;
 					var tint = mount.Floors.Modulate( layer.Texture,blend ? Vector3.Lerp(
 						Vector3.Lerp(Blend(x,y,p),Blend(x+1,y,p),a/128f),
@@ -321,7 +346,10 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 					}
 					if ( adjacent != null )
 						foreach ( var (id,mask) in adjacent ) Fan(id,mask,first.Position,prev.Position,next.Position);
-					if ( !water ) batch.Collision(first.Position,prev.Position,next.Position,SurfaceRules.Floor(layer.Texture));
+					var rule = SurfaceRules.Global(layer.Texture);
+					batch.Contact(first.Position,prev.Position,next.Position,rule,!water,0);
+					if ( p > 0 && !water && rule.Solid != 0 )
+						batch.Collision(next.Position,prev.Position,first.Position,rule.Surface ?? 0);
 					prev = next;
 				}
 			}

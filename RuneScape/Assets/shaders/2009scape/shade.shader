@@ -3,6 +3,8 @@
 #include "sbox/common_features.slangh"
 Feature( F_ALPHA_TEST, 0..1, "Cutout" );
 Feature( F_TRANSLUCENT, 0..1, "Translucent" );
+Feature( F_WATERFALL, 0..1, "Waterfall" );
+Feature( F_ANIMATED_ALPHA, 0..1, "Animated opacity" );
 Feature( F_WATER_SURFACE, 0..1, "Water" );
 Mode( Forward );
 Mode( Depth, S_MODE_DEPTH );
@@ -39,8 +41,16 @@ float g_flLayer < Default( 0 ); >;
 StaticCombo( S_ALPHA_TEST, F_ALPHA_TEST, Sys( ALL ) );
 StaticCombo( S_WATER_SURFACE, F_WATER_SURFACE, Sys( ALL ) );
 StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
+StaticCombo( S_WATERFALL, F_WATERFALL, Sys( ALL ) );
+StaticCombo( S_ANIMATED_ALPHA, F_ANIMATED_ALPHA, Sys( ALL ) );
 #include "sbox/pixel.slangh"
+#if S_ANIMATED_ALPHA
+CreateInputTexture2D( OpacityTrack, Linear, 8, "None", "_track", ",0/,0/0", Default4( 1, 1, 1, 1 ) );
+Texture2D g_tRSOpacity < Channel( RGBA, Box( OpacityTrack ), Linear ); OutputFormat( RGBA8888 ); SrgbRead( false ); >;
+float2 g_vRSOpacity < Default2( 1, 0 ); >;
+#endif
 Texture2D g_tRSWaterField < Attribute("RSWaterField"); >;
+float2 g_vRSFogRange < Attribute("RSFogRange"); Default2(0,0); >;
 float4 g_vRSWaterGrid < Attribute("RSWaterGrid"); Default4(0,0,0,0); >;
 SamplerState g_sRSWrap < Filter( ANISOTROPIC ); MaxAniso( 16 ); AddressU( WRAP ); AddressV( WRAP ); >;
 
@@ -50,7 +60,8 @@ RenderState( SrcBlend, SRC_ALPHA );
 RenderState( DstBlend, INV_SRC_ALPHA );
 RenderState( DepthWriteEnable, S_WATER_SURFACE ? true : false );
 #endif
-#if S_WATER_SURFACE
+#if S_WATER_SURFACE || S_WATERFALL
+float g_flRSUnit < Default( 1 ); >;
 CreateInputTexture2D( Ridged, Linear, 8, "None", "_mask", ",0/,0/0", Default4( 0, 0, 0, 0 ) );
 Texture2D g_tRidged < Channel( RGBA, Box( Ridged ), Linear ); OutputFormat( RGBA8888 ); SrgbRead( false ); >;
 float4 WaterSlice(float2 uv,float frame)
@@ -62,7 +73,10 @@ float4 WaterSlice(float2 uv,float frame)
 #endif
 [shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
-	float2 uv = i.vTextureCoords.xy + g_flTime*i.vImage.yz;
+	float2 uv = i.vTextureCoords.xy;
+	#if !S_WATERFALL
+		uv += g_flTime*i.vImage.yz;
+	#endif
 	float4 texel = 1.0.xxxx;
 	#if !S_WATER_SURFACE
 	if ( i.vImage.x >= 0 )
@@ -77,7 +91,25 @@ float4 WaterSlice(float2 uv,float frame)
 		m.Albedo = 2.0 * (i.vSurface.rgb + noise.rgb);
 	#endif
 	m.Normal = normalize( i.vNormalWs );
-	m.Opacity = i.vSurface.a * i.vVertexColor.a;
+	#if S_ANIMATED_ALPHA
+		float tick = fmod(g_flTime*50.0,g_vRSOpacity.x);
+		int row = int(round(i.vSurface.a*255.0));
+		float a = g_tRSOpacity.Load(int3(int(tick),row,0)).a;
+		float b = g_tRSOpacity.Load(int3((int(tick)+1)%int(g_vRSOpacity.x),row,0)).a;
+		m.Opacity = lerp(a,b,frac(tick)*g_vRSOpacity.y)*texel.a*i.vVertexColor.a;
+	#else
+		m.Opacity = i.vSurface.a * i.vVertexColor.a;
+	#endif
+	#if S_WATERFALL
+		uint flags = uint(i.vImage.y);
+		float3 pos = (i.vPositionWithOffsetWs + g_vHighPrecisionLightingOffsetWs.xyz)/g_flRSUnit;
+		float2 coord = float2((flags & 128) ? pos.y : -pos.x,-pos.z)/((flags & 64) ? 1024.0 : 2048.0);
+		coord.y -= g_flTime*0.5*((flags & 3)+1);
+		float phase = g_flTime*32.0*(((flags>>3)&3)+1);
+		float4 flow = lerp(WaterSlice(coord,floor(phase)),WaterSlice(coord,floor(phase)+1),frac(phase));
+		m.Albedo *= flow.rgb;
+		m.Opacity *= flow.a*texel.a;
+	#endif
 	#if S_ALPHA_TEST
 		if ( texel.a <= 0 ) discard;
 		m.Opacity *= texel.a;
@@ -97,7 +129,8 @@ float4 WaterSlice(float2 uv,float frame)
 		{
 			uint color = uint(column.z);
 			float3 tint = pow(float3(color>>16,(color>>8)&255,color&255)/255.0,2.2);
-			shaded.rgb = lerp(shaded.rgb,2.0*tint,1.0-exp(-depth/24.0));
+			float visibility = g_vRSFogRange.y>0 ? saturate((g_vRSFogRange.y-length(i.vPositionWithOffsetWs))/max(1.0,g_vRSFogRange.y-g_vRSFogRange.x)) : 1.0;
+			shaded.rgb = lerp(shaded.rgb,2.0*tint,visibility*(1.0-exp(-depth/24.0)));
 		}
 	}
 	#endif

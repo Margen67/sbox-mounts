@@ -36,16 +36,14 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 		model.WithMass(mass);
 		if ( rig.Clips == null )
 		{
-			MakeMesh( rig, Host.Floors ).Build( model, Host.Materials, bounds );
-			var half = bounds.Size * 0.5f;
-			model.AddCollisionBox( new Vector3( Math.Max( half.x, 0.5f ), Math.Max( half.y, 0.5f ), Math.Max( half.z, 0.5f ) ),
-				bounds.Center, Rotation.Identity );
+			var batch = MakeMesh(rig,Host.Floors);
+			batch.Physics(model);
+			batch.Build(model,Host.Materials,bounds);
 			return model.Create();
 		}
 
 		bool actor = npc != null && !npc.ObjectNpc;
 		if ( actor ) model.WithSurface( "flesh" );
-		else model.AddCollisionBox(bounds.Size*0.5f,bounds.Center,Rotation.Identity);
 		int count = rig.Parts.Count;
 		var flesh = GameResource.Load<Surface>( "surfaces/flesh.surface" );
 		var hitboxes = model.AddHitboxSet();
@@ -136,7 +134,7 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 					var next = poses[frame+1 < poses.Length ? frame+1 : name is "idle" or "walk" ? 0 : frame];
 					for ( int t = 0; t < ticks[frame]; t+=stride )
 					{
-						if ( !Interpolate || t == 0 || pose == next )
+						if ( !Interpolate || pose == next )
 						{
 							animation.AddFrame(pose);
 							continue;
@@ -153,7 +151,9 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 				Log.Warning( $"Model {id}, sequence {sequence}: {e.Message}" );
 			}
 		}
-		MakeMesh( rig, Host.Floors ).Build( model, Host.Materials, animationBounds,skinned:true );
+		var animated = MakeMesh(rig,Host.Floors);
+		if ( !actor ) animated.Physics(model);
+		animated.Build(model,Host.Materials,animationBounds,skinned:true);
 		return model.Create();
 	}
 
@@ -163,7 +163,7 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 		var positions = rig.Positions;
 		var skin = rig.Skin;
 
-		var batch = new HdBatch();
+		var batch = new HdBatch { OpacityMaterial = rig.OpacityMaterial };
 		// Keep cache flat faces and sharp creases. Smooth only connected
 		// triangles sharing a source vertex, including across palette seams.
 		bool Smooth(int i) => !rig.Flat[i];
@@ -186,19 +186,22 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 		{
 			var (a, b, c, color) = rig.Faces[i];
 			int texture = rig.Textures[i];
-			if ( floors.Flipped.Contains(texture) ) continue;
+			// Some animated effects are built entirely from faces hidden in the
+			// static HD pass. Keep their cache-driven layers for the effect pass.
+			if ( floors.Flipped.Contains(texture) && rig.OpacityMaterial == null ) continue;
 			int source = rig.SourceModels[i];
 			int alpha = rig.Alpha[i];
-			int material = alpha > 0 ? HdMaterial.BlendBase+texture+1 : texture;
+			int row = rig.OpacityRow(i);
+			int material = row >= 0 ? HdMaterial.AnimatedBase+texture+1 : alpha > 0 ? HdMaterial.BlendBase+texture+1 : texture;
 			var target = batch.Buffer(material);
-			batch.Mark(material,target.Count,rig.SourceModels[i]);
+			batch.Mark(material,target.Count,source,SurfaceRules.Resolve(source,texture,color,alpha));
 			var tint = Tint( color );
 			if ( texture >= 0 )
 			{
 				var rgb = floors.Modulate( texture,new Vector3(tint.x,tint.y,tint.z) );
 				tint = new Vector4(rgb.x,rgb.y,rgb.z,1);
 			}
-			tint.w = (255-alpha)/255f;
+			tint.w = (row>=0 ? row : 255-alpha)/255f;
 			var (u,v,w) = rig.Mapping[i];
 			var edge = positions[v] - positions[u];
 			var side = positions[w] - positions[u];

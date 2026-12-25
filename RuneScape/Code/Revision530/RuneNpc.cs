@@ -274,6 +274,7 @@ public sealed partial class RuneNpc : BaseNpc, Component.IPressable
 			return;
 		}
 		Vector3 velocity = Vector3.Zero;
+		if ( NpcConVars.NoTarget ) victim = attacker = null;
 		if ( victim.IsValid() && impact )
 		{
 			var target = victim;
@@ -294,7 +295,7 @@ public sealed partial class RuneNpc : BaseNpc, Component.IPressable
 			IEnumerable<PlayerController> players = stream.IsValid() ? stream.Players : Scene.GetAllComponents<PlayerController>();
 			foreach ( var player in players )
 			{
-				if ( !player.IsValid() || !Aggressive && player != attacker ) continue;
+				if ( NpcConVars.NoTarget || !player.IsValid() || !Aggressive && player != attacker ) continue;
 				float d = WorldPosition.Distance( player.WorldPosition );
 				if ( !player.Active || d >= distance ) continue;
 				if ( !Visible(player) && player != attacker ) continue;

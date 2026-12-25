@@ -68,6 +68,21 @@ public sealed class CacheIdentity : Component
 {
 	[Property] public int Id { get; set; }
 	[Property] public bool ObjectNpc { get; set; }
+
+	protected override void OnStart()
+	{
+		if ( !GetComponent<ModelCollider>().IsValid() || Sandbox.Mounting.Directory.Get("2009scape") is not RuneScapeMount mount ) return;
+		CatalogEntry entry = null;
+		NpcDefinition npc = null;
+		if ( ObjectNpc )
+		{
+			if ( !mount.Npcs.TryGetValue(Id,out npc) ) return;
+		}
+		else if ( !mount.Objects.TryGetValue(Id,out entry) ) return;
+		var rig = new CacheRig(mount.Reader(),npc,entry);
+		rig.Read(0);
+		CacheModel.MakeMesh(rig,mount.Floors).ExtraContacts(GameObject);
+	}
 }
 
 public sealed class TestWeapon : BaseCombatWeapon

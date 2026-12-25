@@ -36,7 +36,7 @@ internal sealed class Floors
 		}
 	}
 	public readonly Dictionary<int,Layer> Under = new(), Over = new();
-	public readonly Dictionary<int,int> Effects = new(), Sizes = new(), Average = new();
+	public readonly Dictionary<int,int> Effects = new(), EffectArgs = new(), Sizes = new(), Average = new();
 	readonly Dictionary<int,float> brightness = new(), boost = new();
 	public Vector3 Modulate( int texture,Vector3 rgb )
 	{
@@ -64,6 +64,7 @@ internal sealed class Floors
 			if ( field == 4 ) boost[id] = value/256f;
 			if ( field == 5 ) brightness[id] = value/256f;
 			if ( field == 6 ) Effects[id] = value;
+			if ( field == 7 ) EffectArgs[id] = value;
 			if ( field == 8 ) Average[id] = value;
 		}
 	}

@@ -164,9 +164,10 @@ internal sealed class HdTexture( Cache530 cache, Floors floors )
 
 	// RidgedNoiseTexture uses a 64-cubed volume. Store the slices vertically
 	// so the same shader also works on hosts without runtime volume uploads.
-	public static byte[] Water()
+	public static byte[] Water(bool waterfall=false)
 	{
-		var p = Permutation(8);
+		var p = Permutation(waterfall ? 12 : 8);
+		var weights = Enumerable.Range(0,5).Select(i=>(int)(Math.Pow(0.45f,i)*4096)).ToArray();
 		var output = new byte[64*66*64*4];
 		int gain = (int)(Math.Pow(0.5,-0.1)*4096);
 		for ( int z = 0; z < 64; z++ )
@@ -176,12 +177,12 @@ internal sealed class HdTexture( Cache530 cache, Floors floors )
 			int weight = gain, signal = 0, total = 0;
 			for ( int octave = 0; octave < 5; octave++ )
 			{
-				int freq = 8<<octave, depth = 2<<octave;
-				int a = x*freq*64, b = y*freq*64, c = z*depth*64;
+				int freq = (waterfall ? 16 : 8)<<octave, vertical = (waterfall ? 2 : 8)<<octave, depth = 2<<octave;
+				int a = x*freq*64, b = y*vertical*64, c = z*depth*64;
 				int u = a&4095, v = b&4095, w = c&4095;
 				int Dot( int i,int j,int k )
 				{
-					int px = ((a>>12)+i)%freq, py = ((b>>12)+j)%freq, pz = ((c>>12)+k)%depth;
+					int px = ((a>>12)+i)%freq, py = ((b>>12)+j)%vertical, pz = ((c>>12)+k)%depth;
 					int h = p[px+p[py+p[pz]]]&15;
 					int dx = u-4096*i, dy = v-4096*j, dz = w-4096*k;
 					int first = h<8 ? dx : dy, second = h<4 ? dy : h is 12 or 14 ? dx : dz;
@@ -190,6 +191,7 @@ internal sealed class HdTexture( Cache530 cache, Floors floors )
 				int Row( int j,int k ) => Mix(Dot(0,j,k),Dot(1,j,k),Fade(u));
 				int Slice( int k ) => Mix(Row(0,k),Row(1,k),Fade(v));
 				int noise = Mix(Slice(0),Slice(1),Fade(w));
+				if ( waterfall ) { total += noise*weights[octave]>>12; continue; }
 				int ridge = (int)(0.55f*4096)-Math.Abs(noise);
 				int factor = octave == 0 ? 4096 : Math.Clamp(3*signal,0,4096);
 				signal = (ridge*ridge>>12)*factor>>12;
@@ -197,6 +199,12 @@ internal sealed class HdTexture( Cache530 cache, Floors floors )
 				if ( octave != 0 ) weight = gain*weight>>12;
 			}
 			int value = Math.Clamp(total>>4,0,255), index = ((z*66+y+1)*64+x)*4;
+			if ( waterfall )
+			{
+				byte sample = (byte)(127+(Math.Min(4095,Math.Abs(total))>>5));
+				output[index] = output[index+1] = output[index+2] = output[index+3] = sample;
+				continue;
+			}
 			output[index] = output[index+1] = output[index+2] = (byte)(value*3>>5);
 			output[index+3] = (byte)(value>>2);
 		}

@@ -4,17 +4,14 @@ The mount reads the original cache through the read-only Steam filesystem. Keep 
 
 ## Install
 
-1. Build RuneScape.sbproj with ProjectBuild. Place package.local.runescape.dll in the installed sbox/mounts/RuneScape folder.
-2. From this directory, install the shaders and create the junctions. Supply `-Cache` and `-Configs` to override the default sources.
+From the RuneScape folder run the following with Python 3.10+ available. The build validates model texture references against the connected cache. Close the editor before installing.
 
 ```powershell
-$sbox = 'C:\Program Files (x86)\Steam\steamapps\common\sbox'
-$assets = Join-Path $sbox 'mounts\RuneScape\Assets'
-$shaders = New-Item -Force -Type Directory "$assets\shaders\2009scape"
-Copy-Item .\Assets\shaders\2009scape\*.shader $shaders.FullName
-& "$sbox\bin\managed\ShaderCompiler.exe" -slang -assets $assets
-.\Connect-Cache.ps1 -Sbox $sbox
+.\Connect-Cache.ps1 -Sbox "${env:ProgramFiles(x86)}\Steam\steamapps\common\sbox"
+.\Build-RuneScape.ps1 -Install
 ```
+
+Omit `-Install` for a staged build. Supply `-Sbox` to both scripts for a nonstandard installation. The cache script accepts `-Cache` and `-Configs`.
 
 | Junction | Default target |
 | --- | --- |
@@ -39,12 +36,14 @@ The origin is tile 3232,3232. Each region is 64 tiles square. The active window 
 | `rs.teleport Varrock` | Travel to a named map |
 | `rs.teleport 50 50` or `rs.teleport 12850` | Travel by region coordinates or packed region ID |
 | `rs.teleport 3218 3283 2` | Travel to tile X Y and optional floor 0–3. The floor defaults to 0 |
+| `rs.setspawn` | Save current position and view after death for this player and session. Accepts teleport destinations or `reset` |
+| `rs.debug_ids textures_unmapped` | Show textures without global or applicable model rules. Excluded from all |
 | `rs.getpos` | Print tile, nearest plane, region, packed ID, local tile, world position and camera pitch and yaw |
 | `rs.debug_ids models,npcs` | Show a case-insensitive comma-separated selection of models, npcs, entities, objects and textures |
-| `rs.debug_ids all` | Show all categories, cursor details and missing interaction warnings |
+| `rs.debug_ids all` | Show all regular categories and missing interaction warnings |
 | `rs.debug_ids off` | Clear the selection |
 | `rs.friendlyfire false` | Protect allied NPCs from damage. Defaults to true. Follow is disabled on streamed RuneScape maps |
-| `rs.debug_distance 320` | Label distance in s&box units, 1 to 8192 |
+| `rs.debug_ids_distance 320` | Label distance in s&box units, 1 to 8192 |
 | `rs.interpolate true` | Interpolate between animation keys. Change before loading a model. Restart to rebuild cached clips |
 | `music_volume 0.25` | Set the built-in s&box music volume from 0 to 1 |
 | `rs.ambient_volume 0.85` | Set area sound volume from 0 to 1 |
@@ -71,11 +70,11 @@ The server implements object interactions in Java and Kotlin. The client runs Ru
 
 ```
 spawn mount:mount://2009scape/models/parts/00025.vmdl
-spawn mountprefab:mount://2009scape/entities/npcs/00000.prefab
-spawn mountprefab:mount://2009scape/entities/npcs/00100.prefab
-spawn mountprefab:mount://2009scape/entities/npcs/01769.prefab
-spawn mountprefab:mount://2009scape/entities/object_npcs/02559.prefab
-spawn mountprefab:mount://2009scape/entities/weapons/01205.prefab
+spawn mountprefab:mount://2009scape/entities/npcs/npc_00000.prefab
+spawn mountprefab:mount://2009scape/entities/npcs/npc_00100.prefab
+spawn mountprefab:mount://2009scape/entities/npcs/npc_01769.prefab
+spawn mountprefab:mount://2009scape/entities/object_npcs/npc_02559.prefab
+spawn mountprefab:mount://2009scape/entities/weapons/weapon_01205.prefab
 ```
 
 Set `rs.scale 1.1` to restore the default. The saved range is 0.1 to 5. Restart after changing scale to refresh loaded models and terrain together. Four-digit NPC IDs preserve numeric order in Sandbox’s text sort. Old unpadded paths still resolve.
@@ -94,7 +93,24 @@ Set `rs.scale 1.1` to restore the default. The saved range is 0.1 to 5. Restart 
 
 ## Maintenance and checks
 
-Revision-specific code lives in [Code/Revision530](Code/Revision530). Edit [models.json](Code/Revision530/models.json) and [textures.json](Code/Revision530/textures.json) and run `python Code/Revision530/generate.py` from this directory. Commit both the JSON and generated SurfaceRules.cs. The mount compiles the switch tables and does no JSON parsing for these rules at runtime. Numeric resource names use five decimal digits throughout this revision. Keep game data, renders, binaries and compiled shaders out of Git.
+Edit [overrides.json](Code/Revision530/overrides.json). Each numeric key can contain an independent model and texture. The PowerShell build runs [generate.py](Code/Revision530/generate.py) for each build. It creates the other half of the partial SurfaceRules class in the staging folder. Commit the JSON and generator. Generated C# stays out of Git. A missing file or unknown key stops the build. Native surface names resolve when s&box loads them.
+
+```json
+{
+  "61": {"texture": {"damage": {"type": "FireDamage", "amount": 5, "interval": 0.6}}},
+  "1570": {"model": {
+    "comment": "Illustrative tree configuration",
+    "surface": "wood",
+    "solid": true,
+    "textures": {"solid": false, "8": {"surface": "grass"}},
+    "colors": {"#804020FF": {"solid": true}, "#0000": {"damage": false}}
+  }}
+}
+```
+
+Each property resolves in order from face color, specific model texture, textured defaults, model, global texture and native behavior. Colors are pre-lighting palette RGB and inverse transparency on the original face. Global textures may disable collision. Only model rules can force it or set `"passableToPlayers"`. Damage intervals use seconds and contacts share a cooldown for identical rules per victim. FireDamage uses the engine fire and burn tags. RuneNpc actors are excluded.
+
+Use `patchSeams: true` for eligible boundary faces. An object may set width, baseHeight and undersideWidth in native units. Set boundaries to false for edge-only repairs. Boundary constraints accept minHeight and minAbsNormalZ as exclusive lower bounds, maxHeight and maxAbsNormalZ as inclusive upper bounds, minHeightPercent and maxHeightPercent from 0 through 100, minArea, maxArea and maxWidth. A comment has no runtime cost.
 
 [Regression instructions](Regression/README.md) cover the RT4 audio comparisons, camera alignment, s&box captures, doors, labels and weapon checks.
 

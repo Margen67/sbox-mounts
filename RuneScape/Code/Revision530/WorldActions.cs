@@ -2,11 +2,11 @@ namespace RuneScape;
 
 public sealed partial class RegionStream
 {
-	[ConVar("rs.debug_distance",ConVarFlags.Saved,Min=1,Max=8192)]
+	[ConVar("rs.debug_ids_distance",ConVarFlags.Saved,Min=1,Max=8192)]
 	public static float DebugDistance { get; set; } = 320;
 	static string filters = "";
 	static string[] selections = [];
-	[ConVar("rs.debug_ids", Help="Comma-separated objects, entities, models, textures, npcs or all. Use off to clear.")]
+	[ConVar("rs.debug_ids", Help="Comma-separated objects, entities, models, textures, textures_unmapped, npcs or all. Use off to clear.")]
 	public static string DebugIds
 	{
 		get => filters;
@@ -14,9 +14,9 @@ public sealed partial class RegionStream
 		{
 			var ids = (value ?? "").ToLowerInvariant().Split(',',StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 			if ( ids.Length == 1 && ids[0] is "off" or "none" ) ids = [];
-			if ( ids.Any(x => x is not ("all" or "models" or "objects" or "entities" or "textures" or "npcs")) )
+			if ( ids.Any(x => x is not ("all" or "models" or "objects" or "entities" or "textures" or "textures_unmapped" or "npcs")) )
 			{
-				Log.Error("rs.debug_ids expects models,npcs,entities,objects,textures or all. Use off to clear.");
+				Log.Error("rs.debug_ids expects models,npcs,entities,objects,textures,textures_unmapped or all. Use off to clear.");
 				return;
 			}
 			selections = ids.Distinct().ToArray();
@@ -74,9 +74,49 @@ public sealed partial class RegionStream
 	}
 
 	[ConCmd("rs.teleport")]
-	public static void Teleport( string region, int y = -1, int plane = 0 )
+	public static void Teleport( string region, int y = -1, int plane = 0 ) => Destination(region,y,plane,false);
+
+	[ConCmd("rs.setspawn")]
+	public static void SetSpawn(string region = "", int y = -1, int plane = 0) => Destination(region,y,plane,true);
+
+	readonly Dictionary<Guid,(Vector3? Position,Angles View,int X,int Y,int Plane)> spawns = new();
+	readonly Dictionary<Guid,Guid> deadPlayers = new();
+
+	void IDamageable.IEvents.OnDied(IDamageable.DeathEvent death)
 	{
-		if ( string.IsNullOrWhiteSpace(region) ) { Log.Warning("Expected a region name, ID, or coordinates"); return; }
+		var player = death.Victim.GetComponent<PlayerController>();
+		if ( !player.IsValid() || !Networking.IsHost ) return;
+		var owner = player.Network.Owner?.Id ?? Guid.Empty;
+		if ( player.IsProxy ) NotifyDeath(owner,player.GameObject.Id);
+		else deadPlayers[owner] = player.GameObject.Id;
+	}
+
+	[Rpc.Broadcast(NetFlags.HostOnly | NetFlags.Reliable)]
+	static void NotifyDeath(Guid owner,Guid previous)
+	{
+		if ( Connection.Local?.Id != owner ) return;
+		var stream = Game.ActiveScene?.GetAllComponents<RegionStream>().FirstOrDefault();
+		if ( stream.IsValid() ) stream.deadPlayers[owner] = previous;
+	}
+
+	void Respawn(PlayerController controller)
+	{
+		var owner = controller.Network.Owner?.Id ?? Guid.Empty;
+		if ( !deadPlayers.TryGetValue(owner,out var previous) || previous==controller.GameObject.Id ) return;
+		deadPlayers.Remove(owner);
+		if ( !spawns.TryGetValue(owner,out var spawn) ) return;
+		if ( spawn.Position is { } pos )
+		{
+			safe[controller] = controller.WorldPosition = pos;
+			controller.EyeAngles = spawn.View;
+			controller.Transform.ClearInterpolation();
+		}
+		else Go(controller,(spawn.X,spawn.Y),spawn.Plane);
+	}
+
+	static void Destination(string region,int y,int plane,bool spawn)
+	{
+		if ( !spawn && string.IsNullOrWhiteSpace(region) ) { Log.Warning("Expected a region name, ID, or coordinates"); return; }
 		if ( region.Contains(',') || region.Contains('_') )
 		{
 			var fields = region.Split([',','_'],StringSplitOptions.TrimEntries);
@@ -94,14 +134,31 @@ public sealed partial class RegionStream
 		var scene = Game.ActiveScene;
 		var stream = scene?.GetAllComponents<RegionStream>().FirstOrDefault();
 		var player = scene?.GetAllComponents<PlayerController>().FirstOrDefault(p => p.Active && !p.IsProxy);
-		if ( !stream.IsValid() || !player.IsValid() ) return;
-		if ( WorldMap.Places.TryGetValue(region.Replace(" ",""),out var tile) ) stream.Go(player,tile,WorldMap.Plane(region));
+		if ( !stream.IsValid() || !player.IsValid() || stream.reader==null ) return;
+		var owner = player.Network.Owner?.Id ?? Guid.Empty;
+		if ( spawn && string.IsNullOrWhiteSpace(region) )
+		{
+			stream.spawns[owner] = (player.WorldPosition,player.EyeAngles,0,0,0);
+			return;
+		}
+		if ( spawn && region.Equals("reset",StringComparison.OrdinalIgnoreCase) )
+		{
+			stream.spawns.Remove(owner);
+			return;
+		}
+		void Apply((int X,int Y) dest,int level)
+		{
+			if ( !spawn ) stream.Go(player,dest,level);
+			else if ( stream.reader.Region($"m{dest.X>>6}_{dest.Y>>6}") < 0 ) Log.Warning("Missing region");
+			else stream.spawns[owner] = (null,default,dest.X,dest.Y,level);
+		}
+		if ( WorldMap.Places.TryGetValue(region.Replace(" ",""),out var tile) ) Apply(tile,WorldMap.Plane(region));
 		else if ( int.TryParse(region,out int x) && x >= 0 && x <= 65535 )
 		{
 			if ( y < 0 ) (x,y) = (x>>8,x&255);
 			if ( (uint)plane > 3 || x >= 16384 || y >= 16384 ) { Log.Warning("Invalid tile or floor"); return; }
-			if ( x <= 255 && y <= 255 ) stream.Go(player,(x*64+32,y*64+32),plane);
-			else stream.Go(player,(x,y),plane);
+			if ( x <= 255 && y <= 255 ) Apply((x*64+32,y*64+32),plane);
+			else Apply((x,y),plane);
 		}
 		else Log.Info("rs.teleport Lumbridge | rs.teleport 50 50 | rs.teleport 12850 | rs.teleport 3218 3283 [floor]");
 	}
@@ -168,6 +225,7 @@ public sealed partial class RegionStream
 			if ( !player.Active ) continue;
 			Players.Add(player);
 			if ( player.IsProxy ) continue;
+			Respawn(player);
 			var pos = player.WorldPosition;
 			if ( Ready(Region(pos)) ) { safe[player] = pos; continue; }
 			if ( !safe.TryGetValue(player,out var last) ) safe[player] = last = pos;
@@ -183,30 +241,35 @@ public sealed partial class RegionStream
 		if ( !regions.TryGetValue(key,out var area) || area == null ) return null;
 		var local = (pos-WorldTerrain.Origin(key.Item1,key.Item2))/WorldTerrain.TileSize;
 		int x = Math.Clamp((int)local.y,0,63), y = Math.Clamp((int)-local.x,0,63);
-		return Water(area.Tiles[0,x,y]) ? area.Tiles[0,x,y].Height*WorldTerrain.Unit : null;
+		if ( !Water(area.Tiles[0,x,y]) ) return null;
+		var terrain = new WorldTerrain(mount,regions,key.Item1,key.Item2);
+		float level = terrain.WaterLevel(x,y);
+		return area.Bed!=null && terrain.Height(local.y,-local.x,-1)>=level ? null : level*WorldTerrain.Unit;
 	}
 
 	bool Water( RegionData.Tile tile ) => mount.Floors.Over.TryGetValue(tile.Overlay,out var floor)
 		&& mount.Floors.Effects.GetValueOrDefault(floor.Texture) == 4;
 
-	void AddWater( GameObject root, RegionData area )
+	void AddWater( GameObject root, RegionData area,int rx,int ry )
 	{
 		if ( area.Bed == null ) return;
+		var terrain = new WorldTerrain(mount,regions,rx,ry);
 		for ( int y = 0; y < 64; y++ )
 		for ( int x = 0; x < 64; x++ )
 		{
 			var tile = area.Tiles[0,x,y];
 			if ( !Water(tile) ) continue;
+			float level = terrain.WaterLevel(x,y);
 			int start = x, bottom = area.Bed[x,y].Height;
-			while ( x < 63 && Water(area.Tiles[0,x+1,y]) && area.Tiles[0,x+1,y].Height == tile.Height )
+			while ( x < 63 && Water(area.Tiles[0,x+1,y]) && terrain.WaterLevel(x+1,y)==level )
 				bottom = Math.Min(bottom,area.Bed[++x,y].Height);
-			if ( bottom >= tile.Height ) continue;
+			if ( bottom >= level ) continue;
 			var water = new GameObject(root,true,"Water");
 			water.Tags.Add("water","trigger");
-			water.LocalPosition = WorldTerrain.Local((start+x+1)*0.5f,y+0.5f,(tile.Height+bottom)*0.5f);
+			water.LocalPosition = WorldTerrain.Local((start+x+1)*0.5f,y+0.5f,(level+bottom)*0.5f);
 			var box = water.AddComponent<BoxCollider>();
 			box.IsTrigger = true;
-			box.Scale = new Vector3(128,128*(x-start+1),tile.Height-bottom)*WorldTerrain.Unit;
+			box.Scale = new Vector3(128,128*(x-start+1),level-bottom)*WorldTerrain.Unit;
 			// WaterBody also renders a rectangular surface over the cache shoreline.
 #pragma warning disable CS0618
 			water.AddComponent<WaterVolume>();
@@ -258,6 +321,7 @@ public sealed partial class RegionStream
 				line.Text = text;
 				line.Style.FontSize = 14*panel.ScaleFromScreen;
 				line.Style.FontColor = color;
+				line.Style.TextStrokeColor = Color.Black.WithAlpha(color.a);
 				line.Style.Width = 1200*panel.ScaleFromScreen;
 				line.Style.Left = (pos.x-600)*panel.ScaleFromScreen;
 				line.Style.Top = (pos.y-9)*panel.ScaleFromScreen;
@@ -265,26 +329,31 @@ public sealed partial class RegionStream
 		}
 
 		if ( sign != null && !signTime ) Print(sign,Screen.Size*0.5f,Color.Yellow);
-		var occupied = new HashSet<(int,int)>();
-		void Label( Vector3 pos,string text )
+		var pendingLabels = new List<(Vector2 Pixel,float Height,float HalfWidth,string Text,Color Tint)>();
+		void Label(Vector3 pos,string text)
 		{
-			if ( camera.WorldPosition.Distance(pos) > DebugDistance ) return;
-			var screen = camera.BBoxToScreenPixels(new BBox(pos-1,pos+1),out var visible).Center;
-			if ( !visible || screen.x < 0 || screen.y < 0 || screen.x >= Screen.Width || screen.y >= Screen.Height ) return;
+			if ( camera.WorldPosition.Distance(pos)>DebugDistance ) return;
+			var screen = camera.BBoxToScreenPixels(new BBox(pos-0.1f,pos+0.1f),out var visible).Center;
+			float half = text.Length*4.5f+6;
+			if ( !visible || screen.x<half || screen.x+half>Screen.Width || screen.y<10 || screen.y+10>Screen.Height ) return;
 			var sight = Scene.Trace.Ray(camera.WorldPosition,pos).WithoutTags("trigger","player").Run();
-			if ( sight.Hit && sight.EndPosition.Distance(pos) > WorldTerrain.TileSize*0.5f ) return;
-			int width = Math.Max(1,(int)(Screen.Width/180));
-			int columns = Math.Clamp((text.Length*8+179)/180,1,width);
-			int x = Math.Clamp((int)screen.x/180,0,width-columns), y = (int)screen.y/16;
-			for ( int i = 0; i < Screen.Height/16; i++ )
+			bool blocked = sight.Hit && sight.EndPosition.Distance(pos)>WorldTerrain.TileSize*0.5f;
+			pendingLabels.Add((screen,pos.z,half,text,Color.White.WithAlpha(blocked ? 0.45f : 1f)));
+		}
+		void StackLabels()
+		{
+			var placed = new List<(Vector2 Center,float Half)>();
+			foreach ( var item in pendingLabels.OrderByDescending(l=>l.Height).ThenBy(l=>l.Text,StringComparer.Ordinal) )
 			{
-				int row = (y+i)%(int)(Screen.Height/16);
-				bool busy = false;
-				for ( int j = 0; j < columns; j++ ) busy |= occupied.Contains((x+j,row));
-				if ( busy ) continue;
-				for ( int j = 0; j < columns; j++ ) occupied.Add((x+j,row));
-				Print(text,new Vector2((x+columns*0.5f)*180,row*16+8),Color.White);
-				break;
+				var center = item.Pixel;
+				foreach ( var other in placed )
+					if ( Math.Abs(other.Center.x-center.x)<other.Half+item.HalfWidth && Math.Abs(other.Center.y-center.y)<19 )
+						center.y = other.Center.y+19;
+				if ( center.y+10>Screen.Height ) continue;
+				int index = placed.Count;
+				while ( index>0 && placed[index-1].Center.y>center.y ) index--;
+				placed.Insert(index,(center,item.HalfWidth));
+				Print(item.Text,center,item.Tint);
 			}
 		}
 		void Actor(Vector3 pos,NpcDefinition npc)
@@ -324,7 +393,7 @@ public sealed partial class RegionStream
 			if ( index<0 ) index = ~index;
 			if ( index<pick.Labels.Length ) exact = pick.Labels[index];
 		}
-		string hover = null;
+
 		CatalogEntry selected = null;
 		(int,int,int) tile = default;
 		WorldAction pressed = hit.Hit ? hit.GameObject?.GetComponent<WorldAction>() : null;
@@ -341,12 +410,13 @@ public sealed partial class RegionStream
 				string obj = $"O {Named(item.Entry.Id,item.Entry.Name)}", model = $" M {item.Models}";
 				string label = Show("objects") || Show("entities") ? obj : "";
 				if ( Show("models") ) label += model;
-				if ( Show("textures") && item.Textures.Length > 0 ) label += $" T {string.Join(",",item.Textures)}";
+				var textures = Show("textures") ? item.Textures : ids.Contains("textures_unmapped") ? item.Unmapped : null;
+				if ( textures is { Length: >0 } ) label += $" T {string.Join(",",textures)}";
 				if ( label.Length > 0 ) Label(pos,label);
 				if ( pointed || exact<0 && hit.Hit && pos.Distance(hit.EndPosition) < best )
 				{
 					best = pos.Distance(hit.EndPosition);
-					hover = obj+model;
+
 					selected = item.Entry;
 					tile = item.Tile;
 				}
@@ -356,11 +426,11 @@ public sealed partial class RegionStream
 		{
 			selected = pressed.Entry;
 			tile = pressed.Tile;
-			hover = $"O {Named(selected.Id,selected.Name)} M {string.Join(",",selected.Models)}";
+
 		}
-		if ( hover == null ) { Paint(); return; }
-		if ( Debugging && camera.WorldPosition.Distance(hit.EndPosition)<=DebugDistance ) Print(hover,Mouse.Position+new Vector2(0,24),Color.Yellow);
+		StackLabels();
 		Paint();
+		if ( selected == null ) return;
 		if ( !Input.Pressed("attack2") || selected.Actions.Count == 0 ) return;
 		var player = Scene.GetAllComponents<PlayerController>().FirstOrDefault(p=>p.Active && !p.IsProxy);
 		if ( !player.IsValid() || player.WorldPosition.Distance(hit.EndPosition)>160 ) return;
