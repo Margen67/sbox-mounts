@@ -211,12 +211,18 @@ public sealed partial class RegionStream : Component, Component.IDamageable.IEve
 		if ( reader != null && !Application.IsHeadless ) DrawLabels();
 	}
 
+	bool? lastInterpolation;
 	static readonly Sandbox.Diagnostics.ProfileScope streaming = new("RS streaming");
 
 	protected override void OnUpdate()
 	{
 		if ( reader == null ) return;
 		using var profile = streaming.Start();
+		if ( lastInterpolation!=CacheModel.Interpolate )
+		{
+			lastInterpolation = CacheModel.Interpolate;
+			Scene.RenderAttributes.Set("RSInterpolate",CacheModel.Interpolate ? 1f : 0f);
+		}
 		if ( refresh ) UpdateRegions();
 		if ( fishingSpots.Count!=0 && nextSpotCheck ) UpdateFishingSpots();
 		if ( integration != null || reading.Count != 0 || building.Count != 0 || wanted.Count != loaded.Count ) Pump();

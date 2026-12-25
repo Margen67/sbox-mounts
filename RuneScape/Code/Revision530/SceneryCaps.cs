@@ -32,8 +32,8 @@ internal sealed partial class HdBatch
 		}
 		var patch = SurfaceRules.PatchFor(id);
 		float unit = WorldTerrain.Unit;
-		var links = edges.Values.GroupBy(e => e.A.Position).Where(g => g.Count()==1).ToDictionary(g => g.Key,g => g.First());
-		var visited = new HashSet<Vector3>();
+		var links = edges.Values.ToLookup(e => e.A.Position);
+		var visited = new HashSet<(Vector3,Vector3)>();
 		foreach ( var (material,a,b,rule) in edges.Values )
 		{
 			if ( Math.Abs(a.Position.z-bottom)<unit && Math.Abs(b.Position.z-bottom)<unit )
@@ -46,15 +46,35 @@ internal sealed partial class HdBatch
 					Add(rule,material,b,a,c); Add(rule,material,b,c,d);
 				}
 			}
-			if ( !patch.Boundaries && patch.UndersideWidth<=0 || visited.Contains(a.Position) ) continue;
-			var ring = new List<HdVertex>();
-			var current = a.Position;
-			while ( links.TryGetValue(current,out var edge) && visited.Add(current) && ring.Count < 128 )
+			if ( !patch.Boundaries && patch.UndersideWidth<=0 || visited.Contains((a.Position,b.Position)) ) continue;
+			// Separate openings may touch at a point. Follow edges, preferring
+			// a direct closure over branching into an adjacent opening.
+			var ring = new List<HdVertex> { a };
+			var current = b.Position;
+			// Start a three-edge loop even if its second vertex is shared.
+			foreach ( var next in links[current] )
 			{
+				var end = next.B.Position;
+				if ( !edges.ContainsKey((end,a.Position)) || visited.Contains((current,end)) || visited.Contains((end,a.Position)) ) continue;
+				ring.Add(next.A);
+				current = end;
+				break;
+			}
+			while ( current != a.Position && ring.Count < 128 )
+			{
+				if ( !edges.TryGetValue((current,a.Position),out var edge) )
+				{
+					var choices = links[current].Where(e => !visited.Contains((current,e.B.Position))).Take(2).ToArray();
+					if ( choices.Length!=1 ) break;
+					edge = choices[0];
+				}
+				if ( visited.Contains((current,edge.B.Position)) || ring.Any(v => v.Position==current) ) break;
 				ring.Add(edge.A);
 				current = edge.B.Position;
 			}
 			if ( ring.Count<3 || current != a.Position ) continue;
+			for ( int i=0; i<ring.Count; i++ )
+				visited.Add((ring[i].Position,ring[(i+1)%ring.Count].Position));
 			var normal = Vector3.Zero;
 			for ( int i=2; i<ring.Count; i++ )
 				normal += Vector3.Cross(ring[i-1].Position-a.Position,ring[i].Position-a.Position);
