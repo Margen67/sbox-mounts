@@ -8,7 +8,7 @@ public final class CameraProbe {
         try (Scanner in = new Scanner(Paths.get("points")); PrintWriter out = new PrintWriter("pixels")) {
             while (in.hasNextInt()) {
                 int x=in.nextInt(), y=in.nextInt(), z=in.nextInt();
-                int pitch=in.nextInt(), yaw=in.nextInt();
+                int pitch=in.nextInt() & 2047, yaw=in.nextInt();
                 // Shift the origin into the client scene. Terrain is supplied as absolute point height.
                 Camera.calculateRenderPosition(6656,334,z,0,yaw,6656,pitch);
                 for (int i=0; i<9; i++) {

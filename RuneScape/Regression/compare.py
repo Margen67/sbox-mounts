@@ -13,6 +13,7 @@ args = argparse.ArgumentParser()
 args.add_argument("client", type=Path)
 args.add_argument("cache", type=Path)
 args.add_argument("--capture", type=Path)
+args.add_argument("--views", type=int, nargs="+", help="Capture only the listed zero-based view indices")
 args.add_argument("--project", type=Path)
 args.add_argument("--cli", type=Path)
 args.add_argument("--quiet", action="store_true")
@@ -119,6 +120,8 @@ with tempfile.TemporaryDirectory() as temp:
             if any(c in str(directory) for c in '"{}'):
                 raise ValueError("Unsupported character in capture path")
             for index, row in enumerate(rows[1::3]):
+                if options.views and index not in options.views:
+                    continue
                 x, y, z, pitch, yaw = row[:5]
                 code = (here / "Capture.csx").read_text()
                 code = code.replace("POSITION", f"new Vector3({-y},{x},{-z})*(46.75f/128)")
