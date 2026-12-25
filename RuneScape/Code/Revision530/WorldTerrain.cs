@@ -63,9 +63,10 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 	internal static Vector3 Linear( int rgb ) => new( MathF.Pow((rgb>>16&255)/255f,2.2f),
 		MathF.Pow((rgb>>8&255)/255f,2.2f),MathF.Pow((rgb&255)/255f,2.2f) );
 
-	readonly Dictionary<(int,int,int),Vector3> colors = new();
+	Dictionary<(int,int,int),Vector3> colors;
 	Vector3 Blend( int x,int y,int p )
 	{
+		colors ??= new();
 		if ( colors.TryGetValue((x,y,p),out var color) ) return color;
 		// FluType's weighted hue and the SceneGraph sliding floor window.
 		float hue = 0, sat = 0, light = 0, weight = 0;
@@ -172,17 +173,16 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 				bool wet = mount.Floors.Over.TryGetValue(surface.Overlay,out var cover) &&
 					mount.Floors.Effects.GetValueOrDefault(cover.Texture)==4;
 				if ( !wet ) continue;
-				if ( surface.Shape!=0 && mount.Floors.Over.TryGetValue(tile.Overlay,out var mask) &&
-					mask.Rgb==0xff00ff && mask.Texture<0 && mount.Floors.Under.TryGetValue(tile.Underlay,out var bedLayer) )
+				// Use the wet footprint for unpainted beds, preserving the same
+				// corner material blending as the surrounding underwater tiles.
+				if ( !hasOverlay || (top.Rgb==0xff00ff && top.Texture<0) )
 				{
-					// Match the water footprint exactly, including its diagonal and
-					// mid-edge vertices. The inverse bed mask leaves cracks on slopes.
 					tile.Rotation = surface.Rotation;
-					Polygon(bedLayer,Underlay[surface.Shape],true);
-					continue;
+					tile.Shape = surface.Shape;
+					hasOverlay = false;
 				}
 			}
-			if ( tile.Overlay==0 )
+			if ( tile.Overlay==0 && (p>=0 || tile.Shape==0) )
 			{
 				int Same(int i,int j) => Tile(x+i,y+j,p).Underlay==tile.Underlay ? 1 : -1;
 				int Score(int i,int j) => Same(i,j)+Same(i,0)+Same(0,j);
@@ -195,7 +195,7 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 				var b = CornerFloor(x+1,y,p) ?? a;
 				var c = CornerFloor(x,y+1,p) ?? a;
 				var d = CornerFloor(x+1,y+1,p) ?? a;
-				var outline = Overlay[hasOverlay ? tile.Shape : 0];
+				var outline = p<0 && !hasOverlay ? Underlay[tile.Shape] : Overlay[hasOverlay ? tile.Shape : 0];
 				(int,int,int,int) keys = (Key(a),Key(b),Key(c),Key(d));
 				if ( keys.Item1 == keys.Item2 && keys.Item1 == keys.Item3 && keys.Item1 == keys.Item4 )
 					Polygon(a,outline,true);
@@ -235,16 +235,20 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 					? Underlay[tile.Shape] : null;
 				HdVertex Vertex( int k )
 				{
-					int a = shape[k], b = shape[k+1];
+					return At(shape[k],shape[k+1]);
+				}
+				HdVertex At(int a,int b)
+				{
 					for ( int turn = 0; turn < tile.Rotation; turn++ ) (a,b) = (b,128-a);
 					float u = x+a/128f, v = y+b/128f;
 					bool shore = p < 0 && shoreVertices.Contains((x*128+a,y*128+b));
 					float h = Height(u,v,shore ? 0 : p);
 					if ( water && Height(u,v,-1)<h ) h = Math.Min(level,h);
 					var normal = new Vector3( Height(u,v+1,p)-Height(u,v-1,p), Height(u-1,v,p)-Height(u+1,v,p),256 ).Normal;
+					int colorPlane = shore ? 0 : p;
 					var tint = mount.Floors.Modulate( layer.Texture,blend ? Vector3.Lerp(
-						Vector3.Lerp(Blend(x,y,p),Blend(x+1,y,p),a/128f),
-						Vector3.Lerp(Blend(x,y+1,p),Blend(x+1,y+1,p),a/128f),b/128f) : Linear(layer.Rgb) );
+						Vector3.Lerp(Blend(x,y,colorPlane),Blend(x+1,y,colorPlane),a/128f),
+						Vector3.Lerp(Blend(x,y+1,colorPlane),Blend(x+1,y+1,colorPlane),a/128f),b/128f) : Linear(layer.Rgb) );
 					float opacity = 1;
 					if ( pass )
 					{
@@ -324,11 +328,37 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 					Edge(0,1,0,-1,0);
 					Edge(1,3,1,0,1);
 				}
+				// Split only full edges meeting a raised midpoint on the adjacent bank.
+				void Bed(HdVertex a,HdVertex b,HdVertex c)
+				{
+					for ( int side=0; side<3; side++ )
+					{
+						var delta = (b.Position-a.Position)/Unit;
+						if ( Math.Abs(delta.x)+Math.Abs(delta.y)==128 && (delta.x==0 || delta.y==0) )
+						{
+							var mid = (a.Position+b.Position)/(2*Unit);
+							int u=(int)MathF.Round(mid.y), v=(int)MathF.Round(-mid.x);
+							if ( shoreVertices.Contains((u,v)) && Height(u/128f,v/128f,0)!=mid.z )
+							{
+								u-=x*128; v-=y*128;
+								for ( int turn=0; turn<tile.Rotation; turn++ ) (u,v)=(128-v,u);
+								var m=At(u,v);
+								Bed(a,m,c);
+								Bed(m,b,c);
+								return;
+							}
+						}
+						(a,b,c)=(b,c,a);
+					}
+					list.Add(a); list.Add(b); list.Add(c);
+					if ( !pass ) batch.Contact(a.Position,b.Position,c.Position,SurfaceRules.Global(layer.Texture),true,0);
+				}
 				var first = Vertex(0);
 				var prev = Vertex(2);
 				for ( int k = 4; k < shape.Length; k += 2 )
 				{
 					var next = Vertex(k);
+					if ( p<0 && edge==null ) { Bed(first,prev,next); prev=next; continue; }
 					list.Add(first); list.Add(prev); list.Add(next);
 					if ( water || p > 0 && !pass )
 					{

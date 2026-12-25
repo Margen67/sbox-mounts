@@ -50,6 +50,7 @@ Texture2D g_tRSOpacity < Channel( RGBA, Box( OpacityTrack ), Linear ); OutputFor
 float2 g_vRSOpacity < Default2( 1, 0 ); >;
 #endif
 Texture2D g_tRSWaterField < Attribute("RSWaterField"); >;
+float g_flRSInterpolate < Attribute("RSInterpolate"); Default( 1 ); >;
 float2 g_vRSFogRange < Attribute("RSFogRange"); Default2(0,0); >;
 float4 g_vRSWaterGrid < Attribute("RSWaterGrid"); Default4(0,0,0,0); >;
 SamplerState g_sRSWrap < Filter( ANISOTROPIC ); MaxAniso( 16 ); AddressU( WRAP ); AddressV( WRAP ); >;
@@ -73,9 +74,10 @@ float4 WaterSlice(float2 uv,float frame)
 #endif
 [shader( "pixel" )] float4 MainPs( PixelInput i ) : SV_Target0
 {
+	float clock = g_flRSInterpolate > 0 ? g_flTime : floor(g_flTime*50.0)/50.0;
 	float2 uv = i.vTextureCoords.xy;
 	#if !S_WATERFALL
-		uv += g_flTime*i.vImage.yz;
+		uv += clock*i.vImage.yz;
 	#endif
 	float4 texel = 1.0.xxxx;
 	#if !S_WATER_SURFACE
@@ -86,13 +88,13 @@ float4 WaterSlice(float2 uv,float frame)
 	m.Albedo = texel.rgb * i.vSurface.rgb * i.vVertexColor.rgb;
 	#if S_WATER_SURFACE
 		// WaterMaterialRenderer advances by 0.005 per client cycle (50 Hz).
-		float frame = g_flTime * 16.0;
+		float frame = clock * 16.0;
 		float4 noise = lerp(WaterSlice(uv,floor(frame)),WaterSlice(uv,floor(frame)+1),frac(frame));
 		m.Albedo = 2.0 * (i.vSurface.rgb + noise.rgb);
 	#endif
 	m.Normal = normalize( i.vNormalWs );
 	#if S_ANIMATED_ALPHA
-		float tick = fmod(g_flTime*50.0,g_vRSOpacity.x);
+		float tick = fmod(clock*50.0,g_vRSOpacity.x);
 		int row = int(round(i.vSurface.a*255.0));
 		float a = g_tRSOpacity.Load(int3(int(tick),row,0)).a;
 		float b = g_tRSOpacity.Load(int3((int(tick)+1)%int(g_vRSOpacity.x),row,0)).a;
@@ -104,8 +106,8 @@ float4 WaterSlice(float2 uv,float frame)
 		uint flags = uint(i.vImage.y);
 		float3 pos = (i.vPositionWithOffsetWs + g_vHighPrecisionLightingOffsetWs.xyz)/g_flRSUnit;
 		float2 coord = float2((flags & 128) ? pos.y : -pos.x,-pos.z)/((flags & 64) ? 1024.0 : 2048.0);
-		coord.y -= g_flTime*0.5*((flags & 3)+1);
-		float phase = g_flTime*32.0*(((flags>>3)&3)+1);
+		coord.y -= clock*0.5*((flags & 3)+1);
+		float phase = clock*32.0*(((flags>>3)&3)+1);
 		float4 flow = lerp(WaterSlice(coord,floor(phase)),WaterSlice(coord,floor(phase)+1),frac(phase));
 		m.Albedo *= flow.rgb;
 		m.Opacity *= flow.a*texel.a;
@@ -117,6 +119,9 @@ float4 WaterSlice(float2 uv,float frame)
 	m.Roughness = 1;
 	m.Metalness = 0;
 	m.AmbientOcclusion = 1;
+	#if S_WATER_SURFACE
+		if ( m.Opacity <= 0.0 ) discard;
+	#endif
 	float4 shaded = ShadingModelStandard::Shade( i, m );
 	#if !S_WATER_SURFACE
 	float3 world = i.vPositionWithOffsetWs + g_vHighPrecisionLightingOffsetWs.xyz;

@@ -69,6 +69,16 @@ with tempfile.TemporaryDirectory() as temp:
 
     if options.project and options.cli:
         def editor(code):
+            code = """
+var savedInterpolation = ConsoleSystem.GetValue("rs.interpolate");
+var savedIds = ConsoleSystem.GetValue("rs.debug_ids");
+try {
+""" + code + """
+} finally {
+    ConsoleSystem.Run("rs.interpolate " + savedInterpolation);
+    ConsoleSystem.Run("rs.debug_ids " + (string.IsNullOrWhiteSpace(savedIds) ? "off" : savedIds));
+}
+"""
             process = subprocess.run([options.cli.resolve(), "--call", "run_csharp", json.dumps({"code": code})],
                                      cwd=options.project.resolve(), stdout=subprocess.PIPE, text=True, timeout=90)
             if process.returncode:

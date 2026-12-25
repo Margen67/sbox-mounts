@@ -44,7 +44,7 @@ The origin is tile 3232,3232. Each region is 64 tiles square. The active window 
 | `rs.debug_ids off` | Clear the selection |
 | `rs.friendlyfire false` | Protect allied NPCs from damage. Defaults to true. Follow is disabled on streamed RuneScape maps |
 | `rs.debug_ids_distance 320` | Label distance in s&box units, 1 to 8192 |
-| `rs.interpolate true` | Interpolate between animation keys. Change before loading a model. Restart to rebuild cached clips |
+| `rs.interpolate true` | Interpolate animation keys. Texture motion switches live between smooth playback and 50 Hz client ticks. Restart to rebuild cached model clips |
 | `music_volume 0.25` | Set the built-in s&box music volume from 0 to 1 |
 | `rs.ambient_volume 0.85` | Set area sound volume from 0 to 1 |
 
@@ -110,7 +110,7 @@ Edit [overrides.json](Code/Revision530/overrides.json). Each numeric key can con
 
 Each property resolves in order from face color, specific model texture, textured defaults, model, global texture and native behavior. Colors are pre-lighting palette RGB and inverse transparency on the original face. Global textures may disable collision. Only model rules can force it or set `"passableToPlayers"`. Damage intervals use seconds and contacts share a cooldown for identical rules per victim. FireDamage uses the engine fire and burn tags. RuneNpc actors are excluded.
 
-Use `patchSeams: true` for eligible boundary faces. An object may set width, baseHeight and undersideWidth in native units. Set boundaries to false for edge-only repairs. Boundary constraints accept minHeight and minAbsNormalZ as exclusive lower bounds, maxHeight and maxAbsNormalZ as inclusive upper bounds, minHeightPercent and maxHeightPercent from 0 through 100, minArea, maxArea and maxWidth. A comment has no runtime cost.
+Use `patchSeams: true` for planar convex boundary faces. Openings can share a corner. The generated faces also contribute to collision. An object may set width, baseHeight and undersideWidth in native units. Set boundaries to false for edge-only repairs. Boundary constraints accept minHeight and minAbsNormalZ as exclusive lower bounds, maxHeight and maxAbsNormalZ as inclusive upper bounds, minHeightPercent and maxHeightPercent from 0 through 100, minArea, maxArea and maxWidth. A comment has no runtime cost.
 
 [Regression instructions](Regression/README.md) cover the RT4 audio comparisons, camera alignment, s&box captures, doors, labels and weapon checks.
 
@@ -123,3 +123,9 @@ The static scene uses triangle meshes, including seam repairs. The generated sur
 To reproduce the streaming benchmark, load Lumbridge in a fresh isolated editor scene, place a camera at (0,0,170), and measure 330 calls to Scene.GameTick at 1/60 second. Wait 16 ms between calls outside the timer. At tick 190 move the camera 3200 units along Vector3.Left. Compare the maximum time before and after the move, total tick time, number of ticks above 33 ms and number of loaded regions. This measures scene ticks, not GPU frames. Cache warmth, hardware and other editor activity affect the result.
 
 For a smoke test, check the Grand Exchange clerks 6528–6531, kill NPCs 1, 180 and 1918 on a level surface, inspect the hands and knees, and spawn object NPC 233 to check the fishing animation. Check that door 36846 closes on its original tile and portal 2465 returns to tile 2983,3292. Use `rs.getpos` when reporting a bad tile or interaction.
+
+### Shoreline regression checks
+
+Run `Regression/compare.py` with the editor and capture arguments plus `--views 23 35 36 46`. Each view produces three images separated by one client yaw step. Check for checkerboard gaps, a visible whirlpool, white cracks along the bank and rectangular sand edges respectively. The runner restores the previous interpolation and ID filters after each editor probe. The projection comparison checks camera alignment. Inspect the images separately for material and geometry changes.
+
+The underwater mesh uses the wet tile footprint for unpainted beds. Adjacent full edges split only where a raised shoreline midpoint requires a matching vertex. The rendered bed and its collision share those triangles.
