@@ -2,6 +2,45 @@ using RuneScape;
 using System.Buffers.Binary;
 
 var cache = new Cache530(new BaseFileSystem(args[0]));
+if ( args[1]=="audit" )
+{
+	// Preserve ambiguous references. Script stack values, interfaces and many
+	// revision-specific records encode resource IDs without an explicit type.
+	var models = cache.Table(7).Keys.ToHashSet();
+	var textures = cache.Table(9).Keys.ToHashSet();
+	Console.WriteLine($"Indexed {models.Count} models, {textures.Count} textures");
+	var possible = new HashSet<int>();
+	void Report(string source)
+	{
+		models.ExceptWith(possible);
+		textures.ExceptWith(possible);
+		Console.WriteLine($"{source}: {models.Count} models, {textures.Count} textures still unaccounted for");
+		possible.Clear();
+	}
+	foreach ( int index in new[]{16,18,19,2,3,12,23,9} )
+	{
+		foreach ( int group in cache.Table(index).Keys )
+		{
+			var data = cache.Group(index,group);
+			for ( int i=1; i<data.Length; i++ ) possible.Add(data[i-1]<<8 | data[i]);
+		}
+		Report($"JS5 {index}");
+	}
+	var numbers = new System.Text.RegularExpressions.Regex(@"(?<![0-9])([0-9]{1,5})(?![0-9])");
+	foreach ( string root in args.Skip(2) )
+	{
+		foreach ( string path in Directory.EnumerateFiles(root,"*",SearchOption.AllDirectories) )
+		{
+			if ( Path.GetExtension(path) is not (".cs" or ".kt" or ".java" or ".json" or ".xml" or ".conf" or ".rs2" or ".cs2" or ".toml") ) continue;
+			foreach ( string line in File.ReadLines(path) )
+				foreach ( System.Text.RegularExpressions.Match hit in numbers.Matches(line) )
+					possible.Add(int.Parse(hit.Value));
+		}
+		Report(Path.GetFileName(root));
+	}
+	Console.WriteLine($"Candidates only. Dynamic references require review. Models {string.Join(",",models.Order())} textures {string.Join(",",textures.Order())}");
+	return;
+}
 bool export = args[1]=="export";
 void Write(int index,int group) => File.WriteAllBytes($"{index}-{group}",cache.Group(index,group));
 if ( export ) Write(14,0);
