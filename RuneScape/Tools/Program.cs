@@ -33,9 +33,9 @@ try
     var source=Path.Combine(root,"Code");
     var rules=Option("--rules") ?? Path.Combine(source,"Revision530/overrides.rules");
     var generated=new Generator(new Cache530(new BaseFileSystem(cache))).Generate(Node.Parse(rules));
-    var stage=Path.Combine(build,"source/RuneScape");
+    var stage=Path.Combine(build,"source","RuneScape");
     if (Option("--output")!=null && args.FirstOrDefault()!="check") throw new ArgumentException("--output is available for check only");
-    string file=Path.Combine(Option("--output") ?? Path.Combine(stage,"Code/Revision530"),"SurfaceRules.g.cs");
+    string file=Path.Combine(Option("--output") ?? Path.Combine(stage,"Code","Revision530"),"SurfaceRules.g.cs");
     Directory.CreateDirectory(Path.GetDirectoryName(file));
     File.WriteAllText(file,generated);
     if (args.FirstOrDefault()=="check") return 0;

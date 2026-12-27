@@ -44,7 +44,7 @@ internal sealed class WorldMap( string name,int tileX,int tileY ) : SceneLoader<
 	}
 }
 
-public sealed partial class RegionStream : Component, Component.IDamageable.IEvents
+public sealed partial class RegionStream : Component, Component.ExecuteInEditor, Component.IDamageable.IEvents
 {
 	RuneScapeMount mount;
 	Cache530 reader;
@@ -82,14 +82,18 @@ public sealed partial class RegionStream : Component, Component.IDamageable.IEve
 		mount = Sandbox.Mounting.Directory.Get( "2009scape" ) as RuneScapeMount;
 		if ( mount == null || !mount.IsMounted ) { Enabled = false; return; }
 		reader = mount.Maps;
-		var current = Scene.PhysicsWorld.CollisionRules;
-		var rules = new Sandbox.Physics.CollisionRules { Defaults = new(current.Defaults), Pairs = new(current.Pairs) };
-		rules.Pairs[("rs_passable","player")] = Sandbox.Physics.CollisionRules.Result.Ignore;
-		rules.Pairs[("rs_passable","playercontroller")] = Sandbox.Physics.CollisionRules.Result.Ignore;
-		rules.Clean();
-		Scene.PhysicsWorld.SetCollisionRules(rules);
-		GameObject.AddComponent<RegionMusic>().Initialize(mount);
+		if ( !Scene.IsEditor )
+		{
+			var current = Scene.PhysicsWorld.CollisionRules;
+			var rules = new Sandbox.Physics.CollisionRules { Defaults = new(current.Defaults), Pairs = new(current.Pairs) };
+			rules.Pairs[("rs_passable","player")] = Sandbox.Physics.CollisionRules.Result.Ignore;
+			rules.Pairs[("rs_passable","playercontroller")] = Sandbox.Physics.CollisionRules.Result.Ignore;
+			rules.Clean();
+			Scene.PhysicsWorld.SetCollisionRules(rules);
+			GameObject.AddComponent<RegionMusic>().Initialize(mount);
+		}
 		var lighting = new GameObject( GameObject,true,"RT4 environment" );
+		if ( Scene.IsEditor ) lighting.Flags |= GameObjectFlags.NotSaved;
 		sun = lighting.AddComponent<DirectionalLight>();
 		sun.Shadows = true;
 		ambient = lighting.AddComponent<AmbientLight>();
@@ -111,7 +115,7 @@ public sealed partial class RegionStream : Component, Component.IDamageable.IEve
 		refresh = 0.25f;
 		wanted.Clear();
 		var focus = Scene.Camera.IsValid() ? Scene.Camera.WorldPosition : WorldPosition;
-		var center = environment == null ? (StartX,StartY) : Region(focus);
+		var center = environment == null || (Scene.IsEditor && !Scene.Camera.IsValid()) ? (StartX,StartY) : Region(focus);
 		void Include( (int x,int y) key )
 		{
 			wanted.Add(key);
@@ -208,7 +212,7 @@ public sealed partial class RegionStream : Component, Component.IDamageable.IEve
 
 	protected override void OnPreRender()
 	{
-		if ( reader != null && !Application.IsHeadless ) DrawLabels();
+		if ( !Scene.IsEditor && reader != null && !Application.IsHeadless ) DrawLabels();
 	}
 
 	bool? lastInterpolation;
@@ -552,6 +556,7 @@ public sealed partial class RegionStream : Component, Component.IDamageable.IEve
 		var area = regions[(x,y)];
 		var terrain = new WorldTerrain(mount,regions,x,y);
 		var root = partialRoot = new GameObject( GameObject,true,$"Region {x} {y}" );
+		if ( Scene.IsEditor ) root.Flags |= GameObjectFlags.NotSaved;
 		root.LocalPosition = WorldTerrain.Origin(x,y);
 		labels[(x,y)] = data.Labels;
 		foreach ( int step in Upload(root,data.Ground,"Ground",true) ) yield return step;
@@ -562,6 +567,7 @@ public sealed partial class RegionStream : Component, Component.IDamageable.IEve
 		yield return 0;
 		foreach ( int step in Upload(root,data.Liquid,"Water surface",false) ) yield return step;
 		AddWater(root,area,x,y);
+		if ( !Scene.IsEditor )
 		foreach ( var (obj,origin) in data.Sounds )
 		{
 			var sound = new GameObject(root,true,"Area sound");
@@ -604,6 +610,7 @@ public sealed partial class RegionStream : Component, Component.IDamageable.IEve
 			point.LightColor = new Color(CacheModel.Channel(light.Color,1.0/3)/255f,CacheModel.Channel(light.Color,0)/255f,CacheModel.Channel(light.Color,-1.0/3)/255f);
 			if ( (light.Preset&31) is >=2 and <=16 ) go.AddComponent<LightCycle>().Setup(point,light.Preset);
 		}
+		if ( Scene.IsEditor ) yield break;
 		if ( Networking.IsHost && (x,y)==FishingRegion ) StartFishingSpots(root);
 		if ( Networking.IsHost && mount.Spawns.TryGetValue((x,y),out var npcs) )
 		foreach ( var spawn in npcs )
