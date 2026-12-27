@@ -110,9 +110,9 @@ Edit [overrides.rules](Code/Revision530/overrides.rules), run `dotnet run --proj
 			8
 				surface grass
 		colors
-			#804020
+			#281810
 				solid true
-			#0000
+			#000
 				damage false
 ```
 
@@ -146,6 +146,8 @@ Use `inherit texture ID` or `inherit model ID` to reuse an existing block. Refer
 In this example, texture 80 on model 1667 keeps the water surface but forces collision. For whole models, use `inherit model 1565` directly under `model`. Only properties valid at the destination can be inherited.
 
 Write single properties directly. For shared blocks with multiple properties, use the lowest matching ID as the source. If model 1570 only inherits model 1565, reference 1565 directly. A chain is valid when the intermediate rule changes a property. Missing references, cycles and redundant chains are errors.
+
+Every color must occur on the source model or one of its object recolors, including the alpha channel. Grouped and inherited rules are checked on each model. Use `dotnet run --project Tools -- inspect --model 1570` to find valid colors.
 
 ### File format
 

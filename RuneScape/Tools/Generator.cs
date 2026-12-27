@@ -85,6 +85,26 @@ sealed class Generator(Cache530 cache)
             throw surface.Error($"Redundant surface {surface.Value}. Already assigned on line {fallback.Line}");
     }
 
+    ILookup<int,CatalogEntry> recolors;
+
+    void CheckColors(int id,Dictionary<string,Node> requested)
+    {
+        var faces = Mesh.Read(cache,id).Select(f=>(f.Color,f.Alpha,f.Legacy)).Distinct().ToArray();
+        var available = faces.Select(f=>Mesh.FaceHex(f.Color,f.Alpha,f.Legacy)).ToHashSet();
+        if (requested.Keys.All(available.Contains)) return;
+
+        // Only scan the object catalog if a color is absent from the base model.
+        recolors ??= Mesh.ObjectModels(cache).Where(p=>p.Object.Colors?.Count>0).ToLookup(p=>p.Id,p=>p.Object);
+        foreach (var obj in recolors[id])
+        foreach (var face in faces)
+            if (!face.Legacy && obj.Colors.ContainsKey(face.Color))
+                available.Add(Mesh.FaceHex(face.Color,face.Alpha,false,obj));
+
+        foreach (var (hex,node) in requested)
+            if (!available.Contains(hex))
+                throw node.Error($"Model {id} has no color #{hex}. Check the base and object colors with inspect --model {id}");
+    }
+
     void Model(int id,Node model,Dictionary<int,Node> globalSurfaces)
     {
         Rule("Base",id.ToString(),model);
@@ -121,7 +141,7 @@ sealed class Generator(Cache530 cache)
         if (model.Find("colors") is {} colors)
         {
             if (colors.Children.Count==0) throw colors.Error("Expected colors");
-            var seen = new HashSet<string>();
+            var seen = new Dictionary<string,Node>();
             foreach (var n in colors.Children)
             foreach (var color in n.Key.Split(' '))
             {
@@ -132,12 +152,13 @@ sealed class Generator(Cache530 cache)
                 if (hex.Length==6) hex+="FF";
                 var shortForm = hex.EndsWith("FF") ? hex[..6] : hex;
                 if (shortForm.Chunk(2).All(p=>p[0]==p[1])) shortForm=string.Concat(shortForm.Chunk(2).Select(p=>p[0]));
-                if (!seen.Add(hex)) throw n.Error($"Duplicate color {color}");
+                if (!seen.TryAdd(hex,n)) throw n.Error($"Duplicate color {color}");
                 if (color.Length!=shortForm.Length+1) throw n.Error($"Use #{shortForm}");
                 Rule("ColorRule",$"({id}, 0x{hex}u)",n);
                 if (allSolid) CheckSolid(n,modelSolid);
                 if (sameSurface) CheckSurface(n,modelSurface);
             }
+            CheckColors(id,seen);
             Emit("HasColors",id.ToString(),"true");
         }
         if (model.Find("patchSeams") is not {} patch) return;

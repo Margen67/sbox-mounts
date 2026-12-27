@@ -22,17 +22,17 @@ with tempfile.TemporaryDirectory() as tmp:
 
     run(rules.read_text())
     prefix = "1570\n\tmodel\n\t\t"
-    data = run(prefix+"surface unknown_native_surface\n\t\tcolors\n\t\t\t#8aB\n\t\t\t\tsolid true")
-    assert "0x88AABBFFu" in data and "unknown_native_surface" in data
+    data = run(prefix+"surface unknown_native_surface\n\t\tcolors\n\t\t\t#3bE318\n\t\t\t\tsolid true")
+    assert "0x3BE318FFu" in data and "unknown_native_surface" in data
     assert "1570" not in run("1-3 5 // Test\n\tmodel\n\t\tsolid false")
     base = prefix+"solid true\n\t\t"
     run(base+"textures\n\t\t\tsolid true","Redundant solid true")
     run(base+"textures\n\t\t\t8\n\t\t\t\tsolid true","Redundant solid true")
     run(prefix+"textures\n\t\t\tsolid true\n\t\t\t8\n\t\t\t\tsolid true","Redundant solid true")
-    run(base+"colors\n\t\t\t#abc\n\t\t\t\tsolid true","Redundant solid true")
+    run(base+"colors\n\t\t\t#000\n\t\t\t\tsolid true","Redundant solid true")
     for override in ("false","passableToPlayers"):
         run(base+"textures\n\t\t\tsolid "+override+"\n\t\t\t8\n\t\t\t\tsolid true")
-        run(base+"textures\n\t\t\t8\n\t\t\t\tsolid "+override+"\n\t\tcolors\n\t\t\t#abc\n\t\t\t\tsolid true")
+        run(base+"textures\n\t\t\t8\n\t\t\t\tsolid "+override+"\n\t\tcolors\n\t\t\t#000\n\t\t\t\tsolid true")
     run(prefix+"patchSeams\n\t\t\ttwoSidedTextures 8")
     run(prefix+"patchSeams\n\t\t\ttwoSidedTextures 65535","no texture")
     for suffix, message in [
@@ -83,9 +83,15 @@ with tempfile.TemporaryDirectory() as tmp:
     wood_model = prefix+"surface wood\n\t\t"
     run(wood_model+"textures\n\t\t\tsurface wood","Redundant surface")
     run(wood_model+"textures\n\t\t\t8\n\t\t\t\tsurface Wood","Redundant surface")
-    run(wood_model+"colors\n\t\t\t#abc\n\t\t\t\tsurface wood","Redundant surface")
+    run(wood_model+"colors\n\t\t\t#000\n\t\t\t\tsurface wood","Redundant surface")
     run(prefix+"textures\n\t\t\tsurface wood\n\t\t\t8\n\t\t\t\tsurface wood","Redundant surface")
     run("8"+wood+"\n"+prefix+"textures\n\t\t\t8\n\t\t\t\tsurface wood","Redundant surface")
     run("8"+wood+"\n"+prefix+"inherit texture 8\n\t\tsurface wood","Redundant surface")
     run("8"+wood+"\n"+prefix+"surface metal\n\t\ttextures\n\t\t\t8\n\t\t\t\tsurface wood")
     run(wood_model+"textures\n\t\t\tsurface glass\n\t\t\t8\n\t\t\t\tsurface wood")
+    run(prefix+"colors\n\t\t\t#281810 #000\n\t\t\t\tsolid false")
+    run(prefix+"colors\n\t\t\t#000 #123\n\t\t\t\tsolid false","Model 1570 has no color #112233FF")
+    run(prefix+"colors\n\t\t\t#28181080\n\t\t\t\tsolid false","no color #28181080")
+    run("15402\n\tmodel\n\t\tcolors\n\t\t\t#564E2D\n\t\t\t\tsolid false")
+    run(prefix+"colors\n\t\t\t#281810\n\t\t\t\tsolid false\n1641\n\tmodel\n\t\tinherit model 1570","Model 1641 has no color")
+    run("1570 1641\n\tmodel\n\t\tcolors\n\t\t\t#281810\n\t\t\t\tsolid false","Model 1641 has no color")

@@ -26,12 +26,21 @@ static class Mesh
         }
     }
 
+    public static IEnumerable<(int Id,CatalogEntry Object)> ObjectModels(Cache530 cache) =>
+        CatalogEntry.Objects(cache).SelectMany(o=>o.Models.Concat(o.Shapes?.Values.AsEnumerable() ?? [])
+            .Distinct().Select(id=>(id,o)));
+
+    public static string FaceHex(int color,int alpha,bool legacy,CatalogEntry obj=null)
+    {
+        int h=legacy ? 127 : obj?.Colors?.GetValueOrDefault(color,color) ?? color;
+        return $"{Palette.Channel(h,1.0/3):X2}{Palette.Channel(h,0):X2}{Palette.Channel(h,-1.0/3):X2}{alpha:X2}";
+    }
+
     public static void Inspect(string cachePath,string output,int? model,int? texture)
     {
         Directory.CreateDirectory(output);
         var cache = new Cache530(new BaseFileSystem(cachePath));
-        var objects = CatalogEntry.Objects(cache).SelectMany(o=>o.Models.Concat(o.Shapes?.Values.AsEnumerable() ?? [])
-            .Distinct().Select(id=>(id,o))).ToLookup(p=>p.id,p=>p.o);
+        var objects = ObjectModels(cache).ToLookup(p=>p.Id,p=>p.Object);
         var ids = cache.Table(7).Keys.Where(k=>model==null || k==model).Order().ToArray();
         if (ids.Length==0) throw new InvalidDataException("Unknown model");
         var textures = new SortedDictionary<int,SortedSet<int>>();
@@ -63,10 +72,9 @@ static class Mesh
                     var colors=new SortedDictionary<int,SortedDictionary<string,int>>();
                     foreach (var (t,c,alpha,legacy) in faces)
                     {
-                        int h=legacy ? 127 : o?.Colors?.GetValueOrDefault(c,c) ?? c;
                         int key=Tex(t,o);
                         if (!colors.TryGetValue(key,out var counts)) colors[key]=counts=new(StringComparer.Ordinal);
-                        string rgba=$"#{Palette.Channel(h,1.0/3):X2}{Palette.Channel(h,0):X2}{Palette.Channel(h,-1.0/3):X2}{alpha:X2}";
+                        string rgba="#"+FaceHex(c,alpha,legacy,o);
                         counts[rgba]=counts.GetValueOrDefault(rgba)+1;
                     }
                     if (colors.Remove(-1,out var plain))
