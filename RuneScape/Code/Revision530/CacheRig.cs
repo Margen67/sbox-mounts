@@ -160,14 +160,24 @@ internal sealed partial class CacheRig( Cache530 cache, NpcDefinition npc, Catal
 	}
 
 	// Decode one part with the same recolors and face exclusions as the renderer.
-	internal string[] DebugColors( int model, Floors floors )
+	internal (bool Match,string Textures,string[] Colors) DebugFaces( int model, Floors floors, string surface )
 	{
 		Mesh(model,Vector3.Zero);
 		var colors = new HashSet<uint>();
+		var textures = new HashSet<int>();
 		for ( int i=0; i<Faces.Count; i++ )
-			if ( !floors.Flipped.Contains(Textures[i]) || OpacityMaterial != null )
-				colors.Add(SurfaceRules.FaceColor(Faces[i].Color,Alpha[i]));
-		return colors.Order().Select(c=>$"#{c:X8}").ToArray();
+		{
+			int texture = Textures[i];
+			if ( floors.Flipped.Contains(texture) && OpacityMaterial == null ) continue;
+			if ( surface.Length>0 )
+			{
+				var rule = SurfaceRules.Resolve(model,texture,Faces[i].Color,Alpha[i]);
+				if ( !SurfaceRules.Names[rule.Surface ?? 0].Equals(surface,StringComparison.OrdinalIgnoreCase) ) continue;
+			}
+			if ( texture>=0 ) textures.Add(texture);
+			colors.Add(SurfaceRules.FaceColor(Faces[i].Color,Alpha[i]));
+		}
+		return (colors.Count>0,string.Join(",",textures.Order()),colors.Order().Select(c=>$"#{c:X8}").ToArray());
 	}
 
 	void Mesh( int id, Vector3 translation )

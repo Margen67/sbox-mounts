@@ -96,7 +96,7 @@ sealed class Generator(Cache530 cache)
             CheckSolid(textures,modelSolid);
             var texturedSolid = textures.Find("solid") ?? modelSolid;
             allSolid &= texturedSolid?.Value=="true";
-            foreach (var (tex,n) in textures.Groups())
+            foreach (var (tex,n) in textures.Groups(checkMerges:false))
             {
                 Check(n,tex);
                 Rule("Specific",$"({id}, {tex})",n);
@@ -171,11 +171,10 @@ sealed class Generator(Cache530 cache)
     public string Generate(Node root)
     {
         var repairs = new List<int>();
-        foreach (var (id,n) in root.Groups())
+        foreach (var (id,m,texture) in root.ResolveRules())
         {
-            n.Fields("model texture");
-            Rule("Global",id.ToString(),n.Find("texture"));
-            if (n.Find("model") is {} m)
+            Rule("Global",id.ToString(),texture);
+            if (m!=null)
             {
                 Model(id,m);
                 if (m.Find("patchSeams")!=null) repairs.Add(id);

@@ -44,7 +44,7 @@ sealed class Node(string file, int line, int column, string key, string value)
     bool SameBody(Node other) => Value==other.Value && Children.Count==other.Children.Count &&
         Children.All(c=>other.Find(c.Key) is {} match && c.SameBody(match));
 
-    public SortedDictionary<int,Node> Groups()
+    public SortedDictionary<int,Node> Groups(bool checkMerges = true)
     {
         var map = new SortedDictionary<int,Node>();
         int previous = -1;
@@ -54,7 +54,7 @@ sealed class Node(string file, int line, int column, string key, string value)
             foreach (var id in ids)
                 if (!map.TryAdd(id, child)) throw child.Error($"Duplicate ID {id} from line {map[id].Line}");
             if (ids[0] <= previous) throw child.Error($"IDs must be ascending across groups. Expected an ID after {previous}");
-            if (previous>=0 && child.SameBody(map[previous]))
+            if (checkMerges && previous>=0 && child.SameBody(map[previous]))
             {
                 var prior = map[previous];
                 throw child.Error($"Merge identical rules with line {prior.Line}. Use '{prior.Key} {child.Key}' with one shared block");
@@ -62,6 +62,88 @@ sealed class Node(string file, int line, int column, string key, string value)
             previous = ids[^1];
         }
         return map;
+    }
+
+    // Resolve references before generation so the mount only sees concrete rules.
+    public IEnumerable<(int Id,Node Model,Node Texture)> ResolveRules()
+    {
+        var groups = Groups();
+        var resolved = new Dictionary<Node,Node>();
+        var active = new HashSet<Node>();
+        var aliases = new Dictionary<Node,string>();
+        Node Resolve(Node node)
+        {
+            if (node==null) return null;
+            if (resolved.TryGetValue(node,out var cached)) return cached;
+            var reference = node.Find("inherit");
+            if (!active.Add(node)) throw (reference ?? node).Error("Circular inheritance");
+            Node parent = null;
+            if (reference!=null)
+            {
+                var parts = reference.Scalar().Split(' ');
+                if (parts.Length!=2 || parts[0] is not ("model" or "texture") ||
+                    !ushort.TryParse(parts[1],out var id) || id.ToString()!=parts[1])
+                    throw reference.Error("Expected inherit model ID or inherit texture ID");
+                var source = groups.GetValueOrDefault(id)?.Find(parts[0]);
+                if (source==null) throw reference.Error($"Missing {reference.Value} override");
+                parent = Resolve(source);
+                if (aliases.TryGetValue(source,out var direct))
+                    throw reference.Error($"Redundant inheritance through {reference.Value}. Use inherit {direct}");
+            }
+            var local = node.Copy(node.Key);
+            if (node.Key=="textures") node.Groups();
+            foreach (var child in node.Children)
+            {
+                if (child.Key=="inherit") continue;
+                bool nested = child.Key=="textures" || (node.Key=="textures" && child.Numeric);
+                local.Children.Add(nested ? Resolve(child) : child);
+            }
+            active.Remove(node);
+            var result = parent==null ? local : Merge(parent,local);
+            if (parent!=null && result.SameBody(parent)) aliases[node] = reference.Value;
+            return resolved[node] = result;
+        }
+
+        foreach (var (id,group) in groups)
+        {
+            group.Fields("model texture");
+            yield return (id,Resolve(group.Find("model")),Resolve(group.Find("texture")));
+        }
+    }
+
+    Node Copy(string name) => new(file,line,column,name,Value);
+
+    static Node Merge(Node parent,Node local)
+    {
+        if (local.Value!="" || parent.Value!="") return local;
+        var merged=local.Copy(local.Key);
+        // Expand grouped keys only while merging so an override for one ID
+        // never changes the other members of its inherited group.
+        bool textures=local.Key=="textures", colors=local.Key=="colors";
+        IEnumerable<Node> Properties(Node node)
+        {
+            foreach (var child in node.Children)
+            {
+                if (!(textures && child.Numeric) && !colors) { yield return child; continue; }
+                var keys=colors ? child.Key.ToUpperInvariant().Split(' ') :
+                    child.Ids(child.Key).Select(id=>id.ToString());
+                foreach (var key in keys)
+                {
+                    var item=child.Copy(key);
+                    item.Children.AddRange(child.Children);
+                    yield return item;
+                }
+            }
+        }
+        var values=Properties(parent).ToDictionary(c=>c.Key);
+        var seen=new HashSet<string>();
+        foreach (var child in Properties(local))
+        {
+            if (!seen.Add(child.Key)) throw child.Error($"Duplicate key {child.Key}");
+            values[child.Key]=values.TryGetValue(child.Key,out var old) ? Merge(old,child) : child;
+        }
+        merged.Children.AddRange(values.Values.OrderBy(c=>c.Numeric ? int.Parse(c.Key) : -1));
+        return merged;
     }
 
     public static Node Parse(string path)

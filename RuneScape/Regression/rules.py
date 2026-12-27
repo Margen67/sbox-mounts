@@ -60,3 +60,21 @@ with tempfile.TemporaryDirectory() as tmp:
     run("77-79"+wood+"\n81 // Another ID"+wood,"Merge identical")
     run("1\n  model\n    solid false\n    surface wood\n2\n  model\n    surface wood\n    solid false","Merge identical")
     run("1667\n  model\n    textures\n      8\n        surface wood\n      80\n        surface wood","8 80")
+    run("1\n  model\n    inherit model 2","Missing model 2")
+    run("1\n  model\n    inherit texture 2\n2\n  texture\n    inherit model 1","Circular")
+    run("1\n  model\n    inherit model 1-2","Expected inherit")
+    run("1\n  model\n    inherit texture 8\n8\n  texture\n    surface wood")
+    run("1641\n  model\n    inherit model 1667\n1667\n  model\n    patchSeams\n      twoSidedTextures 80","has no texture 80")
+    parent = "638\n  texture\n    surface water\n    solid false"
+    child = "\n1667\n  model\n    textures\n      8\n        "
+    assert run(parent+child+"inherit texture 638\n        solid true")==run(parent+child+"surface water\n        solid true")
+    assert run(parent+"\n1667\n  model\n    textures\n      inherit texture 638")==run(parent+"\n1667\n  model\n    textures\n      surface water\n      solid false")
+    chain = "1\n  texture\n    inherit texture 2\n    surface metal\n2\n  texture\n    inherit texture 638\n"+parent
+    run(chain,"Use inherit texture 638")
+    run(chain.replace("inherit texture 638","inherit texture 638\n    solid false"),"Redundant inheritance")
+    changed = chain.replace("inherit texture 638","inherit texture 638\n    surface wood")
+    assert run(changed)==run(changed.replace("inherit texture 2","solid false"))
+    run("1\n  model\n    solid false\n2\n  model\n    inherit model 1\n3\n  model\n    inherit model 2","Use inherit model 1")
+    base = "1570\n  model\n    surface wood\n    patchSeams\n      boundaries false\n      twoSidedTextures 8"
+    child = "\n1571\n  model\n    "
+    assert run(base+child+"inherit model 1570\n    surface metal")==run(base+child+base.split("    ",1)[1].replace("wood","metal"))

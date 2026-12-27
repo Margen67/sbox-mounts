@@ -20,9 +20,6 @@ internal static partial class SurfaceRules
 			normal > MinAbsNormalZ && normal <= MaxAbsNormalZ && area >= MinArea && area <= MaxArea && width <= MaxWidth;
 	}
 
-	public static bool Mapped(int model,int texture) =>
-		Global(texture) != default || Specific(model,texture) != default || Textured(model) != default || Base(model) != default;
-
 	public static Rule Resolve(int model,int texture,int hsl,int alpha)
 	{
 		var rule = Base(model);

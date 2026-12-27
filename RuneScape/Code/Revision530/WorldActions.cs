@@ -4,9 +4,20 @@ public sealed partial class RegionStream
 {
 	[ConVar("rs.debug_ids_distance",ConVarFlags.Saved,Min=1,Max=8192)]
 	public static float DebugDistance { get; set; } = 320;
+	static string debugSurface = "";
+	[ConVar("rs.debugids_surface", Help="Filter debug IDs by surface. Use default for unassigned faces or off to clear.")]
+	public static string DebugSurface
+	{
+		get => debugSurface;
+		set
+		{
+			var name = (value ?? "").Trim().ToLowerInvariant();
+			debugSurface = name=="off" ? "" : name;
+		}
+	}
 	static string filters = "";
 	static string[] selections = [];
-	[ConVar("rs.debug_ids", Help="Comma-separated objects, entities, models, colors (vertex_colors), textures, textures_unmapped, npcs or all. Use off to clear.")]
+	[ConVar("rs.debug_ids", Help="Comma-separated objects, entities, models, colors (vertex_colors), textures, npcs or all. Use off to clear.")]
 	public static string DebugIds
 	{
 		get => filters;
@@ -14,9 +25,9 @@ public sealed partial class RegionStream
 		{
 			var ids = (value ?? "").ToLowerInvariant().Split(',',StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 			if ( ids.Length == 1 && ids[0] is "off" or "none" ) ids = [];
-			if ( ids.Any(x => x is not ("all" or "colors" or "vertex_colors" or "models" or "objects" or "entities" or "textures" or "textures_unmapped" or "npcs")) )
+			if ( ids.Any(x => x is not ("all" or "colors" or "vertex_colors" or "models" or "objects" or "entities" or "textures" or "npcs")) )
 			{
-				Log.Error("rs.debug_ids expects models,colors,vertex_colors,npcs,entities,objects,textures,textures_unmapped or all. Use off to clear.");
+				Log.Error("rs.debug_ids expects models,colors,vertex_colors,npcs,entities,objects,textures or all. Use off to clear.");
 				return;
 			}
 			selections = ids.Distinct().ToArray();
@@ -279,7 +290,8 @@ public sealed partial class RegionStream
 
 	ScreenPanel idScreen;
 	readonly List<Sandbox.UI.Label> captions = new();
-	readonly Dictionary<(int Model,int Entry,bool Npc),string[]> debugColors = new();
+	string cachedSurface;
+	readonly Dictionary<(int Model,int Entry,bool Npc),(bool Match,string Textures,string[] Colors)> debugFaces = new();
 
 	void DrawLabels()
 	{
@@ -288,7 +300,13 @@ public sealed partial class RegionStream
 		if ( !Debugging && !Input.MouseCursorVisible && (sign == null || signTime) && !idScreen.IsValid() ) return;
 		var ids = selections;
 		bool colors = ids.Contains("colors") || ids.Contains("vertex_colors") || ids.Contains("all");
-		if ( !colors && debugColors.Count>0 ) debugColors.Clear();
+		bool textures = ids.Contains("textures") || ids.Contains("all");
+		bool inspect = Debugging && (textures || colors || debugSurface.Length>0);
+		if ( !inspect || cachedSurface!=debugSurface )
+		{
+			if ( debugFaces.Count>0 ) debugFaces.Clear();
+			cachedSurface = debugSurface;
+		}
 		bool decoded = false;
 		bool Show(string id) => ids.Contains("all") || ids.Contains(id);
 		var draws = new List<(string Text,Vector2 Position,Color Tint)>();
@@ -354,18 +372,22 @@ public sealed partial class RegionStream
 			{
 				var prefix = $"M {model}";
 				var title = details.Length==0 ? prefix : $"{prefix} {details}";
-				if ( !colors ) { Row(title); continue; }
+				if ( !inspect ) { Row(title); continue; }
 				var key = (model,npc?.Id ?? entry.Id,npc!=null);
-				if ( !debugColors.TryGetValue(key,out var palette) )
+				if ( !debugFaces.TryGetValue(key,out var faces) )
 				{
-					// Bound cold work when many new models enter the view together.
-					if ( decoded ) { Row(title); continue; }
+					// Never show an unverified label while a surface filter is active.
+					if ( decoded ) continue;
 					decoded = true;
-					if ( debugColors.Count>=2048 ) debugColors.Clear();
+					if ( debugFaces.Count>=2048 ) debugFaces.Clear();
 					var rig = new CacheRig(mount.Reader(),npc,entry);
-					debugColors[key] = palette = rig.DebugColors(model,mount.Floors);
+					debugFaces[key] = faces = rig.DebugFaces(model,mount.Floors,debugSurface);
 				}
-				if ( palette.Length==0 ) Row(title);
+				if ( !faces.Match ) continue;
+				if ( textures && faces.Textures.Length>0 ) title += $" T {faces.Textures}";
+				else if ( !colors && !Show("models") && details.Length==0 ) continue;
+				if ( !colors ) { Row(title); continue; }
+				var palette = faces.Colors;
 				for ( int i=0; i<palette.Length; i+=4 )
 					Row((i==0 ? title : prefix)+" "+string.Join(" ",palette,i,Math.Min(4,palette.Length-i)));
 			}
@@ -392,7 +414,7 @@ public sealed partial class RegionStream
 			var screen = camera.BBoxToScreenPixels(new BBox(pos-1,pos+1),out bool visible).Center;
 			if ( !visible ) return;
 			string label = Show("npcs") || (npc.ObjectNpc && Show("entities")) ? $"N {Named(npc.Id,npc.Name)}" : "";
-			if ( colors || Show("models") || label.Length>0 ) Label(pos+Vector3.Up*12,label,npc.Models,null,npc);
+			if ( textures || colors || Show("models") || label.Length>0 ) Label(pos+Vector3.Up*12,label,npc.Models,null,npc);
 		}
 		if ( Debugging ) foreach ( var npc in Scene.GetAllComponents<RuneNpc>() )
 			if ( mount.Npcs.TryGetValue(npc.DefinitionId,out var definition) )
@@ -405,7 +427,7 @@ public sealed partial class RegionStream
 			else if ( mount.Objects.TryGetValue(identity.Id,out var entry) )
 			{
 				string label = Show("entities") || Show("objects") ? $"E {Named(entry.Id,entry.Name)}" : "";
-				if ( colors || Show("models") || label.Length>0 ) Label(pos,label,entry.Models,entry);
+				if ( textures || colors || Show("models") || label.Length>0 ) Label(pos,label,entry.Models,entry);
 			}
 		}
 		if ( !Debugging && !Input.MouseCursorVisible ) { Paint(); return; }
@@ -437,9 +459,7 @@ public sealed partial class RegionStream
 				if ( !pointed && camera.WorldPosition.Distance(pos) > Math.Max(160,DebugDistance) ) continue;
 				string obj = $"O {Named(item.Entry.Id,item.Entry.Name)}";
 				string label = Show("objects") || Show("entities") ? obj : "";
-				var textures = Show("textures") ? item.Textures : ids.Contains("textures_unmapped") ? item.Unmapped : null;
-				if ( textures is { Length: >0 } ) label += $" T {string.Join(",",textures)}";
-				if ( colors || Show("models") || label.Length>0 ) Label(pos,label.TrimStart(),item.Models,item.Entry);
+				if ( textures || colors || Show("models") || label.Length>0 ) Label(pos,label,item.Models,item.Entry);
 				if ( pointed || exact<0 && hit.Hit && pos.Distance(hit.EndPosition) < best )
 				{
 					best = pos.Distance(hit.EndPosition);
