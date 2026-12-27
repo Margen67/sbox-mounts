@@ -40,6 +40,10 @@ sealed class Node(string file, int line, int column, string key, string value)
         return ids.ToArray();
     }
 
+    // The parser has already stripped comments. Property order does not affect a rule.
+    bool SameBody(Node other) => Value==other.Value && Children.Count==other.Children.Count &&
+        Children.All(c=>other.Find(c.Key) is {} match && c.SameBody(match));
+
     public SortedDictionary<int,Node> Groups()
     {
         var map = new SortedDictionary<int,Node>();
@@ -50,6 +54,11 @@ sealed class Node(string file, int line, int column, string key, string value)
             foreach (var id in ids)
                 if (!map.TryAdd(id, child)) throw child.Error($"Duplicate ID {id} from line {map[id].Line}");
             if (ids[0] <= previous) throw child.Error($"IDs must be ascending across groups. Expected an ID after {previous}");
+            if (previous>=0 && child.SameBody(map[previous]))
+            {
+                var prior = map[previous];
+                throw child.Error($"Merge identical rules with line {prior.Line}. Use '{prior.Key} {child.Key}' with one shared block");
+            }
             previous = ids[^1];
         }
         return map;

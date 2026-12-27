@@ -127,7 +127,7 @@ Use `solid false` to disable collision. Repeating an inherited `solid true` is a
 ### File format
 
 - Indent with two spaces. Use one space between tokens. Omit tabs, blank lines, trailing whitespace and the final newline.
-- Keep IDs unique and ascending across groups. Use `12 13` or inclusive ranges like `12-15` for shared rules. Split groups wherever another entry belongs between their IDs.
+- Keep IDs unique and ascending across groups. Use `12 13` or inclusive ranges like `12-15` for shared rules. Merge neighboring groups with identical rules, even across gaps. Write `77 78 80` with one shared block. If 79 has a different rule, keep it between `77 78` and `80`.
 - Write `.5` instead of `0.50`. Use the shortest lossless hex color, such as `#abc`, `#abcd`, `#804020` or `#80402080`.
 - Put one space before an inline `// comment`. Standalone comments follow the preceding line's indentation. Block comments use `/* text */`.
 

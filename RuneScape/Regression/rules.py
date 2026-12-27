@@ -53,3 +53,10 @@ with tempfile.TemporaryDirectory() as tmp:
     run("1-4\n  model\n    solid true\n2\n  model\n    solid false","Duplicate ID")
     run("12 13\n  model\n    solid true\n14\n  model\n    solid false")
     run("12 16384\n  model\n    solid true\n14\n  model\n    solid false","ascending across groups")
+    wood = "\n  texture\n    surface wood"
+    run("77 78"+wood+"\n80"+wood,"77 78 80")
+    run("77 78 80"+wood)
+    run("77 78"+wood+"\n79\n  texture\n    surface metal\n80"+wood)
+    run("77-79"+wood+"\n81 // Another ID"+wood,"Merge identical")
+    run("1\n  model\n    solid false\n    surface wood\n2\n  model\n    surface wood\n    solid false","Merge identical")
+    run("1667\n  model\n    textures\n      8\n        surface wood\n      80\n        surface wood","8 80")

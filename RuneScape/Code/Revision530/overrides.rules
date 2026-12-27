@@ -1,7 +1,4 @@
-3
-  texture
-    surface wood
-7
+3 7
   texture
     surface wood
 8
@@ -22,19 +19,13 @@
 22
   texture
     surface wood
-29 30
-  texture
-    surface grass
-33
+29 30 33
   texture
     surface grass
 56
   texture
     surface fabric
-57
-  texture
-    surface wood
-59
+57 59
   texture
     surface wood
 61
@@ -48,13 +39,7 @@
 66
   texture
     surface dirt
-73-75
-  texture
-    surface wood
-77 78
-  texture
-    surface wood
-80
+73-75 77 78 80
   texture
     surface wood
 82
@@ -96,10 +81,7 @@
 122
   texture
     surface fabric
-123
-  texture
-    surface dirt
-128 129
+123 128 129
   texture
     surface dirt
 132
@@ -111,10 +93,7 @@
 137
   texture
     surface water
-144
-  texture
-    surface fabric
-149
+144 149
   texture
     surface fabric
 150
@@ -126,10 +105,7 @@
 154
   texture
     surface dirt
-156
-  texture
-    surface glass
-158
+156 158
   texture
     surface glass
 159
@@ -144,10 +120,7 @@
 166
   texture
     surface grass
-167 168
-  texture
-    surface wood
-173
+167 168 173
   texture
     surface wood
 181
@@ -159,25 +132,16 @@
 197
   texture
     surface dirt
-201
+201 211
   texture
     surface wood
-211
-  texture
-    surface wood
-238
-  texture
-    surface metal
-241
+238 241
   texture
     surface metal
 245
   texture
     surface wood
-246
-  texture
-    surface metal
-265 266
+246 265 266
   texture
     surface metal
 276
@@ -216,10 +180,7 @@
 443
   texture
     surface grass
-476
-  texture
-    surface fabric
-479
+476 479
   texture
     surface fabric
 492
@@ -228,40 +189,22 @@
 495
   texture
     surface grass
-496
-  texture
-    surface dirt
-499
-  texture
-    surface dirt
-504
-  texture
-    surface dirt
-506
+496 499 504 506
   texture
     surface dirt
 507
   texture
     surface ceramic
-510
-  texture
-    surface dirt
-512
+510 512
   texture
     surface dirt
 519 520
   texture
     surface grass
-540
+540 595
   texture
     surface wood
-595
-  texture
-    surface wood
-602
-  texture
-    surface dirt
-612
+602 612
   texture
     surface dirt
 638
@@ -273,11 +216,7 @@
 1089
   model
     patchSeams true
-1271
-  model
-    patchSeams
-      minHeight 1
-1276
+1271 1276
   model
     patchSeams
       minHeight 1
@@ -290,12 +229,7 @@
     patchSeams
       boundaries false
       twoSidedTextures 29
-1565
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 8
-1570 1571
+1565 1570 1571
   model
     patchSeams
       boundaries false
@@ -335,22 +269,12 @@
     patchSeams
       boundaries false
       twoSidedTextures 8
-1641
+1641 1645
   model
     patchSeams
       boundaries false
       twoSidedTextures 166
-1645
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 166
-1667
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 8
-1669
+1667 1669
   model
     patchSeams
       boundaries false
@@ -393,41 +317,12 @@
     patchSeams
       boundaries false
       twoSidedTextures 168
-2004
+2004 2008 2010 2012 2016 2019 2020
   model
     patchSeams
       boundaries false
       twoSidedTextures 8
-2008
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 8
-2010
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 8
-2012
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 8
-2016
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 8
-2019 2020
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 8
-2058
-  model
-    patchSeams
-      minHeight 1
-2134 2135
+2058 2134 2135
   model
     patchSeams
       minHeight 1
@@ -440,11 +335,7 @@
     patchSeams
       boundaries false
       twoSidedTextures 8
-2329
-  model
-    surface water
-    solid passableToPlayers
-2379
+2329 2379
   model
     surface water
     solid passableToPlayers
@@ -457,11 +348,7 @@
   model
     patchSeams
       minHeight 1
-5356
-  model
-    patchSeams
-      maxHeight 1
-5358
+5356 5358
   model
     patchSeams
       maxHeight 1
@@ -475,12 +362,7 @@
     patchSeams
       minHeight 1
       minAbsNormalZ .1
-5528
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 30
-5530
+5528 5530
   model
     patchSeams
       boundaries false
@@ -492,11 +374,7 @@
   model
     patchSeams
       minAbsNormalZ .1
-7700
-  model
-    patchSeams
-      minHeight 1
-7906
+7700 7906
   model
     patchSeams
       minHeight 1
@@ -510,12 +388,7 @@
     patchSeams
       boundaries false
       twoSidedTextures 33
-8040
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 8
-8110
+8040 8110
   model
     patchSeams
       boundaries false
@@ -525,12 +398,7 @@
     patchSeams
       boundaries false
       twoSidedTextures 30
-8157
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 8
-8900
+8157 8900
   model
     patchSeams
       boundaries false
@@ -601,11 +469,7 @@
     patchSeams
       boundaries false
       twoSidedTextures 8
-17922
-  model
-    patchSeams
-      minAbsNormalZ .1
-17924
+17922 17924
   model
     patchSeams
       minAbsNormalZ .1
@@ -630,11 +494,7 @@
   model
     surface water
     solid passableToPlayers
-24745
-  model
-    patchSeams
-      minAbsNormalZ .1
-24750
+24745 24750
   model
     patchSeams
       minAbsNormalZ .1
@@ -651,11 +511,7 @@
   model
     patchSeams
       maxHeight 1
-25250
-  model
-    patchSeams
-      minAbsNormalZ .1
-25256
+25250 25256
   model
     patchSeams
       minAbsNormalZ .1
@@ -707,27 +563,10 @@
     patchSeams
       boundaries false
       twoSidedTextures 8
-29771
+29771 29782 29835 29841 29858 29859
   model
     solid true
-29782
-  model
-    solid true
-29835
-  model
-    solid true
-29841
-  model
-    solid true
-29858 29859
-  model
-    solid true
-30929
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 134
-30931
+30929 30931
   model
     patchSeams
       boundaries false
@@ -780,11 +619,7 @@
   model
     patchSeams
       maxHeight 1
-36456
-  model
-    patchSeams
-      minHeight 3.5
-36466
+36456 36466
   model
     patchSeams
       minHeight 3.5
@@ -868,12 +703,7 @@
   model
     patchSeams
       minAbsNormalZ .1
-36588
-  model
-    patchSeams
-      minAbsNormalZ .1
-      undersideWidth 12
-36590
+36588 36590
   model
     patchSeams
       minAbsNormalZ .1
@@ -902,11 +732,7 @@
       minAbsNormalZ .1
       width 8.5
       undersideWidth 17
-36598
-  model
-    patchSeams
-      minAbsNormalZ .1
-36600
+36598 36600
   model
     patchSeams
       minAbsNormalZ .1
@@ -920,17 +746,7 @@
   model
     patchSeams
       minAbsNormalZ .1
-36613
-  model
-    patchSeams
-      minAbsNormalZ .1
-      undersideWidth 17
-36621
-  model
-    patchSeams
-      minAbsNormalZ .1
-      undersideWidth 17
-36624 36625
+36613 36621 36624 36625
   model
     patchSeams
       minAbsNormalZ .1
@@ -940,11 +756,7 @@
     patchSeams
       minAbsNormalZ .1
       undersideWidth 12
-36632
-  model
-    patchSeams
-      minAbsNormalZ .1
-36636
+36632 36636
   model
     patchSeams
       minAbsNormalZ .1
@@ -953,15 +765,7 @@
     patchSeams
       minAbsNormalZ .1
       undersideWidth 12
-36644
-  model
-    patchSeams
-      minAbsNormalZ .1
-36647
-  model
-    patchSeams
-      minAbsNormalZ .1
-36650
+36644 36647 36650
   model
     patchSeams
       minAbsNormalZ .1
@@ -970,11 +774,7 @@
     patchSeams
       minAbsNormalZ .1
       undersideWidth 12
-36655
-  model
-    patchSeams
-      minAbsNormalZ .1
-36657
+36655 36657
   model
     patchSeams
       minAbsNormalZ .1
@@ -982,11 +782,7 @@
   model
     patchSeams
       undersideWidth 28
-36660-36662
-  model
-    patchSeams
-      minAbsNormalZ .1
-36664 36665
+36660-36662 36664 36665
   model
     patchSeams
       minAbsNormalZ .1
@@ -998,25 +794,12 @@
   model
     patchSeams
       minAbsNormalZ .1
-36681
+36681 36685
   model
     patchSeams
       minAbsNormalZ .1
       undersideWidth 12
-36685
-  model
-    patchSeams
-      minAbsNormalZ .1
-      undersideWidth 12
-36691 36692
-  model
-    patchSeams
-      minAbsNormalZ .1
-36695
-  model
-    patchSeams
-      minAbsNormalZ .1
-36698
+36691 36692 36695 36698
   model
     patchSeams
       minAbsNormalZ .1
@@ -1024,12 +807,7 @@
   model
     patchSeams
       twoSidedTextures 390 550
-36700 36701
-  model
-    patchSeams
-      minAbsNormalZ .1
-      undersideWidth 12
-36707
+36700 36701 36707
   model
     patchSeams
       minAbsNormalZ .1
@@ -1079,11 +857,7 @@
   model
     patchSeams
       minAbsNormalZ .1
-36728
-  model
-    patchSeams
-      undersideWidth 16
-36731
+36728 36731
   model
     patchSeams
       undersideWidth 16
@@ -1157,11 +931,7 @@
   model
     patchSeams
       maxHeight 1
-36774
-  model
-    patchSeams
-      minAbsNormalZ .1
-36776 36777
+36774 36776 36777
   model
     patchSeams
       minAbsNormalZ .1
@@ -1186,23 +956,7 @@
   model
     patchSeams
       minHeight 1
-36788
-  model
-    patchSeams
-      minAbsNormalZ .1
-36790
-  model
-    patchSeams
-      minAbsNormalZ .1
-36794
-  model
-    patchSeams
-      minAbsNormalZ .1
-36796 36797
-  model
-    patchSeams
-      minAbsNormalZ .1
-36799
+36788 36790 36794 36796 36797 36799
   model
     patchSeams
       minAbsNormalZ .1
