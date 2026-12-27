@@ -118,6 +118,14 @@ sealed class Node(string file, int line, int column, string key, string value)
         if (local.Key=="surface" && local.Value.Equals(parent.Value,StringComparison.OrdinalIgnoreCase))
             throw local.Error($"Redundant surface {local.Value}. Already inherited from line {parent.Line}");
         if (local.Value!="" || parent.Value!="") return local;
+        // A local selector list replaces the inherited list of the same kind.
+        if (local.Key=="twoSided")
+        {
+            var selection=local.Copy(local.Key);
+            selection.Children.AddRange(local.Children);
+            selection.Children.AddRange(parent.Children.Where(c=>local.Find(c.Key)==null));
+            return selection;
+        }
         var merged=local.Copy(local.Key);
         // Expand grouped keys only while merging so an override for one ID
         // never changes the other members of its inherited group.

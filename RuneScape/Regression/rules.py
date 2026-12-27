@@ -33,8 +33,8 @@ with tempfile.TemporaryDirectory() as tmp:
     for override in ("false","passableToPlayers"):
         run(base+"textures\n\t\t\tsolid "+override+"\n\t\t\t8\n\t\t\t\tsolid true")
         run(base+"textures\n\t\t\t8\n\t\t\t\tsolid "+override+"\n\t\tcolors\n\t\t\t#000\n\t\t\t\tsolid true")
-    run(prefix+"patchSeams\n\t\t\ttwoSidedTextures 8")
-    run(prefix+"patchSeams\n\t\t\ttwoSidedTextures 65535","no texture")
+    run(prefix+"patchSeams\n\t\t\ttwoSided\n\t\t\t\ttextures\n\t\t\t\t\t8")
+    run(prefix+"patchSeams\n\t\t\ttwoSided\n\t\t\t\ttextures\n\t\t\t\t\t65535","no texture")
     for suffix, message in [
         ("solid true\n","final newline"), ("solid true ","trailing whitespace"),
         ("solid true\n\t\tsolid false","Duplicate"), ("solid true// Test","space"),
@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory() as tmp:
         ("solid true false","solid"), ("solid [true]","punctuation"),
         ("comment Test","unknown"), ("patchSeams\n\t\t\tminHeight .10","use .1"),
         ("patchSeams\n\t\t\tminHeight 0.1","use .1"),
-        ("patchSeams\n\t\t\ttwoSidedTextures 8 8","unique"),
+        ("patchSeams\n\t\t\ttwoSided\n\t\t\t\ttextures\n\t\t\t\t\t8 8","unique"),
         ("colors\n\t\t\t#112233FF\n\t\t\t\tsolid false","Use #123"),
         ("colors\n\t\t\t#abc #ABC\n\t\t\t\tsolid false","duplicate color")
     ]:
@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory() as tmp:
     run("1\n\tmodel\n\t\tinherit texture 2\n2\n\ttexture\n\t\tinherit model 1","Circular")
     run("1\n\tmodel\n\t\tinherit model 1-2","Expected inherit")
     run("1\n\tmodel\n\t\tinherit texture 8\n8\n\ttexture\n\t\tsurface wood")
-    run("1641\n\tmodel\n\t\tinherit model 1667\n1667\n\tmodel\n\t\tpatchSeams\n\t\t\ttwoSidedTextures 80","has no texture 80")
+    run("1641\n\tmodel\n\t\tinherit model 1667\n1667\n\tmodel\n\t\tpatchSeams\n\t\t\ttwoSided\n\t\t\t\ttextures\n\t\t\t\t\t80","has no texture 80")
     parent = "638\n\ttexture\n\t\tsurface water\n\t\tsolid false"
     child = "\n1667\n\tmodel\n\t\ttextures\n\t\t\t8\n\t\t\t\t"
     assert run(parent+child+"inherit texture 638\n\t\t\t\tsolid true")==run(parent+child+"surface water\n\t\t\t\tsolid true")
@@ -75,7 +75,7 @@ with tempfile.TemporaryDirectory() as tmp:
     changed = chain.replace("inherit texture 638","inherit texture 638\n\t\tsurface wood")
     assert run(changed)==run(changed.replace("inherit texture 2","solid false"))
     run("1\n\tmodel\n\t\tsolid false\n2\n\tmodel\n\t\tinherit model 1\n3\n\tmodel\n\t\tinherit model 2","Use inherit model 1")
-    base = "1570\n\tmodel\n\t\tsurface wood\n\t\tpatchSeams\n\t\t\tboundaries false\n\t\t\ttwoSidedTextures 8"
+    base = "1570\n\tmodel\n\t\tsurface wood\n\t\tpatchSeams\n\t\t\tboundaries false\n\t\t\ttwoSided\n\t\t\t\ttextures\n\t\t\t\t\t8"
     child = "\n1571\n\tmodel\n\t\t"
     assert run(base+child+"inherit model 1570\n\t\tsurface metal")==run(base+child+base.split("\t\t",1)[1].replace("wood","metal"))
     run("1\n  model\n    solid false","Indent with tabs")
@@ -95,3 +95,24 @@ with tempfile.TemporaryDirectory() as tmp:
     run("15402\n\tmodel\n\t\tcolors\n\t\t\t#564E2D\n\t\t\t\tsolid false")
     run(prefix+"colors\n\t\t\t#281810\n\t\t\t\tsolid false\n1641\n\tmodel\n\t\tinherit model 1570","Model 1641 has no color")
     run("1570 1641\n\tmodel\n\t\tcolors\n\t\t\t#281810\n\t\t\t\tsolid false","Model 1641 has no color")
+    sides = prefix+"patchSeams\n\t\t\tboundaries false\n\t\t\ttwoSided"
+    tex = "\n\t\t\t\ttextures\n\t\t\t\t\t8"
+    color = "\n\t\t\t\tcolors\n\t\t\t\t\t#000"
+    both = run(sides+tex+color)
+    assert "(1570, 8) => true" in both and "1570 => FaceColor(hsl,alpha) is 0x000000FFu" in both
+    assert "(1570, _) => true" in run(sides+" true")
+    assert "=> true" not in run(sides+" false")
+    run(sides+color+"\n\t\t\t\t\t#281810")
+    run(sides+color+" #123","no color")
+    run(sides+tex+"\n\t\t\t\t\t7","ascending")
+    run(sides+"\n\t\t\t\ttextures","indented list")
+    run(sides+"\n\t\t\t\tcolors","indented list")
+    run(sides+"Textures 8","unknown")
+    run(sides+" 8","indented block")
+    child = "\n1667\n\tmodel\n\t\tinherit model 1570\n\t\tpatchSeams\n\t\t\ttwoSided"
+    disabled = run(sides+tex+color+child+" false")
+    assert "(1667," not in disabled and "1667 => FaceColor" not in disabled
+    assert "(1667, _) => true" in run(sides+tex+child+" true")
+    replaced = run(sides+tex+color.replace("#000","#281810")+child+tex+"0")
+    assert "(1667, 80)" in replaced and "(1667, 8)" not in replaced and "1667" in replaced.split("ReverseColor")[1]
+    run(sides+color+"\n1667\n\tmodel\n\t\tinherit model 1570","Model 1667 has no color")

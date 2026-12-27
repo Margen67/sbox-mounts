@@ -234,16 +234,22 @@
 	model
 		patchSeams
 			boundaries false
-			twoSidedTextures 29
+			twoSided
+				textures
+					29
 1565 1570 1571
 	model
 		patchSeams
 			boundaries false
-			twoSidedTextures 8
+			twoSided
+				textures
+					8
 1575
 	model
 		patchSeams
-			twoSidedTextures 134
+			twoSided
+				textures
+					134
 1579
 	model
 		solid false
@@ -251,7 +257,9 @@
 	model
 		patchSeams
 			boundaries false
-			twoSidedTextures 168
+			twoSided
+				textures
+					168
 1609
 	model
 		solid false
@@ -262,12 +270,16 @@
 	model
 		patchSeams
 			boundaries false
-			twoSidedTextures 134
+			twoSided
+				textures
+					134
 1632
 	model
 		patchSeams
 			boundaries false
-			twoSidedTextures 134 166
+			twoSided
+				textures
+					134 166
 1637
 	model
 		inherit model 1565
@@ -276,13 +288,17 @@
 		solid false
 		patchSeams
 			boundaries false
-			twoSidedTextures 166
+			twoSided
+				textures
+					166
 1643
 	model
 		solid false
 		patchSeams
 			boundaries false
-			twoSidedTextures 57
+			twoSided
+				textures
+					57
 1645
 	model
 		inherit model 1641
@@ -305,12 +321,16 @@
 	model
 		patchSeams
 			boundaries false
-			twoSidedTextures 111
+			twoSided
+				textures
+					111
 1702
 	model
 		patchSeams
 			boundaries false
-			twoSidedTextures 166
+			twoSided
+				textures
+					166
 1706
 	model
 		inherit model 1563
@@ -342,7 +362,9 @@
 	model
 		patchSeams
 			boundaries false
-			twoSidedTextures 30
+			twoSided
+				textures
+					30
 4645 4646
 	model
 		patchSeams
@@ -379,12 +401,16 @@
 	model
 		patchSeams
 			boundaries false
-			twoSidedTextures 8 34
+			twoSided
+				textures
+					8 34
 8023
 	model
 		patchSeams
 			boundaries false
-			twoSidedTextures 33
+			twoSided
+				textures
+					33
 8040 8110
 	model
 		inherit model 1565
@@ -458,7 +484,9 @@
 		surface grass
 		patchSeams
 			boundaries false
-			twoSidedTextures 443
+			twoSided
+				textures
+					443
 16896
 	model
 		inherit model 1701
@@ -647,7 +675,9 @@
 			minAbsNormalZ .1
 			baseHeight 18
 			undersideWidth 33
-			twoSidedTextures 63
+			twoSided
+				textures
+					63
 36544
 	model
 		inherit model 25105
@@ -772,7 +802,9 @@
 	model
 		inherit model 25105
 		patchSeams
-			twoSidedTextures 63 390 550
+			twoSided
+				textures
+					63 390 550
 36685
 	model
 		inherit model 25105
@@ -784,7 +816,9 @@
 	model
 		patchSeams
 			boundaries false
-			twoSidedTextures 63 390 550
+			twoSided
+				textures
+					63 390 550
 36695 36698
 	model
 		patchSeams
@@ -792,7 +826,9 @@
 36699
 	model
 		patchSeams
-			twoSidedTextures 390 550
+			twoSided
+				textures
+					390 550
 36700 36701 36707
 	model
 		inherit model 25105
@@ -808,7 +844,9 @@
 		patchSeams
 			minAbsNormalZ .1
 			undersideWidth 12
-			twoSidedTextures 72
+			twoSided
+				textures
+					72
 36711
 	model
 		patchSeams
@@ -844,7 +882,9 @@
 36733
 	model
 		patchSeams
-			twoSidedTextures 63 72 390 550
+			twoSided
+				textures
+					63 72 390 550
 			minAbsNormalZ .1
 36735
 	model

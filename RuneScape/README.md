@@ -195,16 +195,23 @@ This disables general filling, selects a narrow bottom strip and extends its out
 ### Show the back of selected faces
 
 ```text
-1570 1571
+1570
 	model
 		patchSeams
 			boundaries false
-			twoSidedTextures 8
+			twoSided
+				textures
+					8
+				colors
+					#000
 ```
 
-The trees get reverse-facing triangles only for texture 8. Backface culling stays enabled. For multiple textures, use a space-separated list such as `twoSidedTextures 63 72 390 550`. Every listed texture must exist on every model in the group.
+This adds a reverse face to triangles using texture 8 **or** opaque black. A triangle matching both gets one reverse face. Backface culling stays enabled. Omit either list to select by texture or color alone.
 
-Use `twoSided true` only when the entire model needs a reverse side. It also covers untextured faces. Choose either `twoSided` or `twoSidedTextures`.
+- `twoSided true` includes all faces, even untextured ones.
+- `twoSided false` clears inherited selections without changing the other seam repairs.
+- A local list replaces the inherited list of the same kind. The other list stays in effect.
+- Use spaces or separate lines for multiple values. Texture IDs must be unique and ascending. Colors use the same pre-lighting RGBA format as collision rules. Each model must have the requested textures and colors.
 
 ### Combine repairs
 
@@ -229,8 +236,7 @@ Distances use native model units, with **128 units per tile**. Areas use square 
 | `baseHeight` | Off | Extend open edges at the model base downward by this distance to form a skirt. |
 | `undersideWidth` | Off | Look for lower strips up to this width across their narrow dimension. Useful when the same rim continues up the ends of a rail. |
 | `undersideExtension` | Off | With `undersideWidth`, extend eligible bottom edges at local Y = −64 toward negative Y. Intended for recessed tile joints. |
-| `twoSidedTextures` | None | Add reverse faces for the listed texture IDs. |
-| `twoSided` | Off | Set to `true` to add reverse faces for all original triangles. |
+| `twoSided` | Off | Use `true`, `false` or a block containing `textures`, `colors` or both. |
 
 ### Boundary filters
 

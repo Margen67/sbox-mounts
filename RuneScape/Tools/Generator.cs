@@ -85,6 +85,30 @@ sealed class Generator(Cache530 cache)
             throw surface.Error($"Redundant surface {surface.Value}. Already assigned on line {fallback.Line}");
     }
 
+    static string ColorKey(string color,Node n,Dictionary<string,Node> seen)
+    {
+        if (!Regex.IsMatch(color,"^#([a-fA-F0-9]{3,4}|[a-fA-F0-9]{6}|[a-fA-F0-9]{8})$"))
+            throw n.Error($"Invalid color {color}");
+        var hex = color[1..].ToUpperInvariant();
+        if (hex.Length<5) hex = string.Concat(hex.Select(c=>$"{c}{c}"));
+        if (hex.Length==6) hex+="FF";
+        var shortForm = hex.EndsWith("FF") ? hex[..6] : hex;
+        if (shortForm.Chunk(2).All(p=>p[0]==p[1])) shortForm=string.Concat(shortForm.Chunk(2).Select(p=>p[0]));
+        if (!seen.TryAdd(hex,n)) throw n.Error($"Duplicate color {color}");
+        if (color.Length!=shortForm.Length+1) throw n.Error($"Use #{shortForm}");
+        return hex;
+    }
+
+    static IEnumerable<Node> Selectors(Node list)
+    {
+        if (list.Value!="" || list.Children.Count==0) throw list.Error($"Expected an indented list under {list.Key}");
+        foreach (var row in list.Children)
+        {
+            if (row.Value!="" || row.Children.Count!=0) throw row.Error("Expected a list of values");
+            yield return row;
+        }
+    }
+
     ILookup<int,CatalogEntry> recolors;
 
     void CheckColors(int id,Dictionary<string,Node> requested)
@@ -105,7 +129,7 @@ sealed class Generator(Cache530 cache)
                 throw node.Error($"Model {id} has no color #{hex}. Check the base and object colors with inspect --model {id}");
     }
 
-    void Model(int id,Node model,Dictionary<int,Node> globalSurfaces)
+    bool Model(int id,Node model,Dictionary<int,Node> globalSurfaces)
     {
         Rule("Base",id.ToString(),model);
         HashSet<int> actual = null;
@@ -145,15 +169,7 @@ sealed class Generator(Cache530 cache)
             foreach (var n in colors.Children)
             foreach (var color in n.Key.Split(' '))
             {
-                if (!Regex.IsMatch(color,"^#([a-fA-F0-9]{3,4}|[a-fA-F0-9]{6}|[a-fA-F0-9]{8})$"))
-                    throw n.Error($"Invalid color {color}");
-                var hex = color[1..].ToUpperInvariant();
-                if (hex.Length<5) hex = string.Concat(hex.Select(c=>$"{c}{c}"));
-                if (hex.Length==6) hex+="FF";
-                var shortForm = hex.EndsWith("FF") ? hex[..6] : hex;
-                if (shortForm.Chunk(2).All(p=>p[0]==p[1])) shortForm=string.Concat(shortForm.Chunk(2).Select(p=>p[0]));
-                if (!seen.TryAdd(hex,n)) throw n.Error($"Duplicate color {color}");
-                if (color.Length!=shortForm.Length+1) throw n.Error($"Use #{shortForm}");
+                var hex = ColorKey(color,n,seen);
                 Rule("ColorRule",$"({id}, 0x{hex}u)",n);
                 if (allSolid) CheckSolid(n,modelSolid);
                 if (sameSurface) CheckSurface(n,modelSurface);
@@ -161,30 +177,45 @@ sealed class Generator(Cache530 cache)
             CheckColors(id,seen);
             Emit("HasColors",id.ToString(),"true");
         }
-        if (model.Find("patchSeams") is not {} patch) return;
+        if (model.Find("patchSeams") is not {} patch) return false;
         var args = new List<string>();
         if (patch.Value!="true")
         {
-            patch.Fields(Limits+" boundaries twoSidedTextures twoSided");
-            var all = patch.Find("twoSided");
-            var refs = patch.Find("twoSidedTextures");
-            if (all!=null)
+            patch.Fields(Limits+" boundaries twoSided");
+            var sides = patch.Find("twoSided");
+            if (sides?.Value=="true") Emit("TwoSided",$"({id}, _)","true");
+            else if (sides!=null && sides.Value!="false")
             {
-                if (all.Scalar()!="true" || refs!=null) throw all.Error("Use twoSided true or twoSidedTextures");
-                Emit("TwoSided",$"({id}, _)","true");
-            }
-            if (refs!=null)
-                foreach (int tex in refs.Ids(refs.Scalar()))
+                sides.Fields("textures colors");
+                if (sides.Find("textures") is {} texturesList)
                 {
-                    Check(refs,tex);
-                    Emit("TwoSided",$"({id}, {tex})","true");
+                    int previous=-1;
+                    foreach (var row in Selectors(texturesList))
+                    foreach (int tex in row.Ids(row.Key))
+                    {
+                        if (tex<=previous) throw row.Error("Expected unique ascending texture IDs");
+                        Check(row,tex);
+                        Emit("TwoSided",$"({id}, {tex})","true");
+                        previous=tex;
+                    }
                 }
+                if (sides.Find("colors") is {} colorList)
+                {
+                    var seen=new Dictionary<string,Node>();
+                    foreach (var row in Selectors(colorList))
+                    foreach (var color in row.Key.Split(' '))
+                        ColorKey(color,row,seen);
+                    CheckColors(id,seen);
+                    var matches=string.Join(" or ",seen.Keys.Select(hex=>$"0x{hex}u"));
+                    Emit("ReverseColor",id.ToString(),"FaceColor(hsl,alpha) is "+matches);
+                }
+            }
             if (patch.Find("boundaries") is {} flag)
             {
                 if (flag.Scalar()!="false") throw flag.Error("Omit default boundaries true");
                 if (!patch.Children.Any(c=>c.Key is "baseHeight" or "width" or "undersideWidth"))
                 {
-                    if ((all!=null || refs!=null) && patch.Children.Count==2) return;
+                    if (sides!=null && patch.Children.Count==2) return sides.Value!="false";
                     throw flag.Error("No enabled seam repair");
                 }
                 args.Add("Boundaries: false");
@@ -202,6 +233,7 @@ sealed class Generator(Cache530 cache)
             }
         }
         Emit("PatchFor",id.ToString(),"new Patch("+string.Join(", ",args)+")");
+        return true;
     }
 
     public string Generate(Node root)
@@ -212,11 +244,7 @@ sealed class Generator(Cache530 cache)
         foreach (var (id,m,texture) in rules)
         {
             Rule("Global",id.ToString(),texture);
-            if (m!=null)
-            {
-                Model(id,m,globalSurfaces);
-                if (m.Find("patchSeams")!=null) repairs.Add(id);
-            }
+            if (m!=null && Model(id,m,globalSurfaces)) repairs.Add(id);
         }
         var output = new StringBuilder("namespace RuneScape;\n\ninternal static partial class SurfaceRules\n{\n");
         output.AppendLine($"    public static readonly string[] Names = [{string.Join(", ",slots.Select(s=>JsonSerializer.Serialize(s)))}];");
@@ -227,11 +255,13 @@ sealed class Generator(Cache530 cache)
             patches[v]="patch"+patches.Count;
             output.AppendLine($"    static readonly Patch {patches[v]} = {v};");
         }
-        foreach (var method in "Global Base Textured Specific ColorRule HasColors TwoSided PatchFor".Split(' '))
+        foreach (var method in "Global Base Textured Specific ColorRule HasColors TwoSided ReverseColor PatchFor".Split(' '))
         {
-            string type=method is "HasColors" or "TwoSided" ? "bool" : method=="PatchFor" ? "Patch" : "Rule";
+            string type=method is "HasColors" or "TwoSided" or "ReverseColor" ? "bool" : method=="PatchFor" ? "Patch" : "Rule";
             string extra=method=="ColorRule" ? ", uint value" : method is "Specific" or "TwoSided" ? ", int value" : "";
-            output.AppendLine($"\n    public static {type} {method}(int id{extra}) => {(extra==""?"id":"(id,value)")} switch\n    {{");
+            string selector=extra=="" ? "id" : "(id,value)";
+            if (method=="ReverseColor") extra=", int hsl, int alpha";
+            output.AppendLine($"\n    public static {type} {method}(int id{extra}) => {selector} switch\n    {{");
             foreach (var (value,keys) in tables.GetValueOrDefault(method,new()))
             foreach (var chunk in keys.Chunk(8))
                 output.AppendLine($"        {string.Join(" or ",chunk)} => {patches.GetValueOrDefault(value,value)},");

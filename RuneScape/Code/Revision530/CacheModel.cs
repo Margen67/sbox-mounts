@@ -204,7 +204,7 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 						Vector3.Dot(Vector3.Cross(edge,local),cross)/length );
 				target.Add( new HdVertex(point,normal,uv,tint,skin[k]) );
 			}
-			if ( SurfaceRules.TwoSided(source,texture) )
+			if ( SurfaceRules.TwoSided(source,texture) || SurfaceRules.ReverseColor(source,color,alpha) )
 				batch.ReverseFace(material);
 		}
 		batch.Stitch();
