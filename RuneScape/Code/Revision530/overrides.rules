@@ -254,7 +254,7 @@
 			twoSidedTextures 168
 1609
 	model
-		inherit model 1579
+		solid false
 1611
 	model
 		inherit model 1565
@@ -297,7 +297,7 @@
 		inherit model 1565
 1686
 	model
-		inherit model 1579
+		solid false
 1688
 	model
 		inherit model 1565
@@ -363,7 +363,7 @@
 		inherit model 3944
 5724
 	model
-		inherit model 1579
+		solid false
 5972 5973
 	model
 		inherit model 1917
@@ -529,7 +529,7 @@
 		inherit model 1271
 29005
 	model
-		inherit model 1579
+		solid false
 29225
 	model
 		inherit model 1565
@@ -568,7 +568,7 @@
 		inherit model 1917
 36240
 	model
-		inherit model 1579
+		solid false
 36366
 	model
 		inherit model 993
@@ -801,7 +801,7 @@
 		inherit model 25105
 36744
 	model
-		inherit model 1579
+		solid false
 36759
 	model
 		inherit model 1917
