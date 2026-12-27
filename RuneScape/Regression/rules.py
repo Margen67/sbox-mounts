@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["dotnet", "build", root/"Tools", "-v:q"], check=True)
     def run(text, error=None):
         path.write_bytes(text.encode())
-        result = subprocess.run(["dotnet", root/"Tools/bin/Debug/net11.0/Tools.dll", "check", "--rules", path,
+        result = subprocess.run(["dotnet", root/"Tools/bin/Release/net11.0/Tools.dll", "check", "--rules", path,
                                  "--cache", cache, "--output", tmp], text=True, capture_output=True)
         if error:
             assert result.returncode and error.lower() in result.stderr.lower(), (text, result.stderr)
