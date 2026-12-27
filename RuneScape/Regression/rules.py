@@ -43,3 +43,5 @@ with tempfile.TemporaryDirectory() as tmp:
     run("1-4 4\n  model\n    solid true","ascending")
     run("1-65536\n  model\n    solid true","Invalid ID")
     run("1-4\n  model\n    solid true\n2\n  model\n    solid false","Duplicate ID")
+    run("12 13\n  model\n    solid true\n14\n  model\n    solid false")
+    run("12 16384\n  model\n    solid true\n14\n  model\n    solid false","ascending across groups")

@@ -47,10 +47,10 @@ sealed class Node(string file, int line, int column, string key, string value)
         foreach (var child in Children.Where(c => c.Numeric))
         {
             var ids = child.Ids(child.Key);
-            if (ids[0] <= previous) throw child.Error("Sort groups by first ID");
-            previous = ids[0];
             foreach (var id in ids)
                 if (!map.TryAdd(id, child)) throw child.Error($"Duplicate ID {id} from line {map[id].Line}");
+            if (ids[0] <= previous) throw child.Error($"IDs must be ascending across groups. Expected an ID after {previous}");
+            previous = ids[^1];
         }
         return map;
     }
