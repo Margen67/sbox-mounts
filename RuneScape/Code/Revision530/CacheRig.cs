@@ -163,26 +163,7 @@ internal sealed partial class CacheRig( Cache530 cache, NpcDefinition npc, Catal
 	{
 		if ( RuneScapeMount.Marker(id) ) return;
 		var bytes = cache.Group( 7, id );
-		bool modern = bytes[^1] == 255 && bytes[^2] == 255;
-		var footer = new Buffer530( bytes, bytes.Length - (modern ? 23 : 18) );
-		int vertices = footer.Short(), faces = footer.Short(), textures = footer.Byte();
-		int flags = footer.Byte(), priority = footer.Byte(), alpha = footer.Byte(), skins = footer.Byte();
-		int textured = modern ? footer.Byte() : 0, labels = footer.Byte();
-		int dx = footer.Short(), dy = footer.Short(), dz = footer.Short();
-		int indexSize = footer.Short(), mapSize = modern ? footer.Short() : 0;
-		var r = new Buffer530( bytes, modern ? textures : 0 );
-		var mask = r.Take( vertices );
-		var modes = modern && (flags & 1) != 0 ? r.Take( faces ) : new byte[faces];
-		var codes = r.Take( faces );
-		if ( priority == 255 ) r.Skip( faces );
-		var faceGroups = skins != 0 ? r.Take(faces) : null;
-		if ( !modern && (flags & 1) != 0 ) modes = r.Take( faces );
-		var bones = labels == 1 ? r.Take( vertices ) : new byte[vertices];
-		var opacity = alpha != 0 ? r.Take( faces ) : new byte[faces];
-		var indices = new Buffer530( r.Take( indexSize ) );
-		int[] textureIds = textured != 0 ? r.Shorts( faces ) : new int[faces];
-		var map = new Buffer530( r.Take( mapSize ) );
-		var colors = r.Shorts( faces );
+		var (modern, vertices, faces, textures, _, _, _, _, _, _, dx, dy, dz, _, mapSize, r, mask, modes, codes, faceGroups, bones, opacity, indices, textureIds, map, colors) = ModelData.Read(bytes);
 		var mapping = new (int,int,int)[textures];
 		void TextureTriangles()
 		{
@@ -356,6 +337,8 @@ internal sealed partial class CacheRig( Cache530 cache, NpcDefinition npc, Catal
 		for ( int i = 0; i < ticks.Length; i++ )
 			poses[i] = Pose(cache.File(0,r.Short(),ids[i]),opacity,i,ticks.Length);
 		if ( opacity.Count>0 && (entry != null || npc?.ObjectNpc==true) && Clips[0].Id==id ) BuildOpacity(id,opacity,ticks);
+		if ( entry?.Name is "Sails" or "Water wheel" && poses.Length>=4 )
+			return FullTurn(ticks,poses);
 		return (ticks, poses);
 	}
 

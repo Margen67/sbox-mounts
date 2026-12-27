@@ -9,7 +9,7 @@ internal static partial class SurfaceRules
 		public Rule Over(Rule fallback) => new(Surface ?? fallback.Surface,Solid ?? fallback.Solid,Damage ?? fallback.Damage);
 	}
 
-	public sealed record Patch(bool Boundaries = true,float Width = 0,float BaseHeight = 0,float UndersideWidth = 0,
+	public sealed record Patch(bool Boundaries = true,float Width = 0,float BaseHeight = 0,float UndersideWidth = 0,float UndersideExtension = 0,
 		float MinHeight = float.NegativeInfinity,float MaxHeight = float.PositiveInfinity,
 		float MinHeightPercent = 0,float MaxHeightPercent = 100,float MinAbsNormalZ = -1,float MaxAbsNormalZ = 1,
 		float MinArea = 0,float MaxArea = float.PositiveInfinity,float MaxWidth = float.PositiveInfinity)

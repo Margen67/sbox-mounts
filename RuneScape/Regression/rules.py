@@ -1,39 +1,45 @@
-"""Run with the path to a revision 530 cache. Only writes to a temporary directory."""
-import json
+"""Exercise the same C# parser and generator as the build."""
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
 
-source = Path(__file__).resolve().parents[1]/"Code"/"Revision530"
+root = Path(__file__).resolve().parents[1]
 cache = Path(sys.argv[1]).resolve()
+rules = root / "Code/Revision530/overrides.rules"
 with tempfile.TemporaryDirectory() as tmp:
-    root = Path(tmp)
-    shutil.copy(source/"generate.py",root)
-    def run(data, error=None):
-        (root/"overrides.json").write_text(json.dumps(data))
-        result = subprocess.run([sys.executable, root/"generate.py",cache],capture_output=True,text=True)
+    path = Path(tmp)/"test.rules"
+    subprocess.run(["dotnet", "build", root/"Tools", "-v:q"], check=True)
+    def run(text, error=None):
+        path.write_bytes(text.encode())
+        result = subprocess.run(["dotnet", root/"Tools/bin/Debug/net11.0/Tools.dll", "check", "--rules", path,
+                                 "--cache", cache, "--output", tmp], text=True, capture_output=True)
         if error:
-            assert result.returncode and error in result.stderr, result.stderr
-            return
-        assert not result.returncode, result.stderr
-        return (root/"SurfaceRules.g.cs").read_text()
+            assert result.returncode and error.lower() in result.stderr.lower(), (text, result.stderr)
+        else:
+            assert not result.returncode, result.stderr
+            return (Path(tmp)/"SurfaceRules.g.cs").read_text()
 
-    run(json.loads((source/"overrides.json").read_text()))
-    rule = {"surface":"unknown_native_surface","colors":{"#8aBF":{"solid":True}},
-            "textures":{"solid":False,"8":{"solid":"passableToPlayers"}}}
-    a = run({"1570":{"model":rule}})
-    assert "0x88AABBFFu" in a and "unknown_native_surface" in a
-    assert "1570" not in run({})
-    rule["colors"] = {"#88aabbff":{"solid":True}}
-    assert run({"1570":{"model":rule}}) == a
-    run({"1570":{"model":{"twoSidedTextures":[65534]}}},"twoSidedTextures references")
-    run({"1570":{"model":{"textures":{"65534":{}}}}},"textures references")
-    run({"1570":{"model":{"solid":"invalid"}}},"invalid solid")
-    run({"1":{"texture":{"solid":True}}},"cannot enable")
-    run({"2":{"model":{"patchSeams":"raisedTwo"}}},"expected object")
-    run({"3":{"model":{"colors":{"#FFFF00":{}}}}},"invalid RGBA")
-    run({"4":{"model":{"patchSeams":{"maxHeightPercent":101}}}},"out of range")
-    run({"5":{"texture":{"damage":{"type":"Test","amount":5}}}},"unknown damage")
-    run({"6":{"model":{"textures":{"colors":{}}}}},"invalid ID")
+    run(rules.read_text())
+    prefix = "1570\n  model\n    "
+    data = run(prefix+"surface unknown_native_surface\n    colors\n      #8aB\n        solid true")
+    assert "0x88AABBFFu" in data and "unknown_native_surface" in data
+    assert "1570" not in run("1-3 5 // Test\n  model\n    solid false")
+    run(prefix+"patchSeams\n      twoSidedTextures 8")
+    run(prefix+"patchSeams\n      twoSidedTextures 65535","no texture")
+    for suffix, message in [
+        ("solid true\n","final newline"), ("solid true ","trailing whitespace"),
+        ("solid true\n    solid false","Duplicate"), ("solid true// Test","space"),
+        ("solid true //  Test","space"), ("solid true\n  // Test","comment"),
+        ("solid true\n     surface glass","spaces"), ("solid\ttrue","Tab"),
+        ("solid true false","solid"), ("solid [true]","punctuation"),
+        ("comment Test","unknown"), ("patchSeams\n      minHeight .10","use .1"),
+        ("patchSeams\n      minHeight 0.1","use .1"),
+        ("patchSeams\n      twoSidedTextures 8 8","unique"),
+        ("colors\n      #112233FF\n        solid false","Use #123"),
+        ("colors\n      #abc #ABC\n        solid false","duplicate color")
+    ]:
+        run(prefix+suffix,message)
+    run("1-4 4\n  model\n    solid true","ascending")
+    run("1-65536\n  model\n    solid true","Invalid ID")
+    run("1-4\n  model\n    solid true\n2\n  model\n    solid false","Duplicate ID")

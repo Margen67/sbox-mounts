@@ -12,22 +12,20 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 	[ConVar("rs.interpolate",ConVarFlags.Saved,Help="Interpolate cache animation keys on newly loaded models.")]
 	public static bool Interpolate { get; set; } = true;
 
-	internal static byte Channel( int hsl, double offset )
-	{
-		double h = ((hsl >> 10) + 0.5) / 64 + offset;
-		h -= Math.Floor( h );
-		double s = ((hsl >> 7 & 7) + 0.5) / 8;
-		double l = (hsl & 127) / 128.0;
-		double amplitude = s * Math.Min( l, 1 - l );
-		double weight = Math.Clamp( Math.Min( 6 * h, 4 - 6 * h ), 0, 1 );
-		return (byte)Math.Round( (l + amplitude * (2 * weight - 1)) * 255 );
-	}
+	internal static byte Channel(int hsl,double offset) => Palette.Channel(hsl,offset);
 
 	protected override object Load()
 	{
 		var rig = new CacheRig( Host.Reader(), npc, entry );
 		rig.Read( id );
 		if ( rig.Faces.Count == 0 ) return null;
+		if ( npc != null && !npc.ObjectNpc )
+		{
+			float bottom = rig.Positions.Min(p=>p.z);
+			if ( bottom<0 )
+				for ( int v=0; v<rig.Positions.Count; v++ )
+					rig.Positions[v] -= Vector3.Up*bottom;
+		}
 		var model = Model.Builder.WithName( Path );
 		var bounds = BBox.FromPoints( rig.Positions );
 		// Bounds in inches, with a bulk density allowing for empty space.
@@ -164,27 +162,14 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 		var skin = rig.Skin;
 
 		var batch = new HdBatch { OpacityMaterial = rig.OpacityMaterial };
-		// Keep cache flat faces and sharp creases. Smooth only connected
-		// triangles sharing a source vertex, including across palette seams.
-		bool Smooth(int i) => !rig.Flat[i];
 		// A horizontal, untextured quad at the origin cannot form a vertical wall.
 		// These placement markers must not become visible ceiling panels.
 		if ( wall && faces == 2 && positions.Count == 4 && positions.All(v=>v.z==0) &&
 			rig.Textures.All(id=>id<0) ) return batch;
-		var normals = new Vector3[faces];
-		var adjacent = new List<int>[positions.Count];
-		for ( int i = 0; i < faces; i++ )
-		{
-			var (a, b, c, _) = rig.Faces[i];
-			normals[i] = Vector3.Cross( positions[b] - positions[a], positions[c] - positions[a] ).Normal;
-			if ( !Smooth(i) ) continue;
-			(adjacent[a] ??= new()).Add( i );
-			(adjacent[b] ??= new()).Add( i );
-			(adjacent[c] ??= new()).Add( i );
-		}
 		for ( int i = 0; i < faces; i++ )
 		{
 			var (a, b, c, color) = rig.Faces[i];
+			var normal = Vector3.Cross(positions[b]-positions[a],positions[c]-positions[a]).Normal;
 			int texture = rig.Textures[i];
 			// Some animated effects are built entirely from faces hidden in the
 			// static HD pass. Keep their cache-driven layers for the effect pass.
@@ -210,14 +195,6 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 			for ( int j = 0; j < 3; j++ )
 			{
 				int k = j == 0 ? a : j == 1 ? b : c;
-				var normal = normals[i];
-				if ( Smooth(i) )
-				{
-					var sum = Vector3.Zero;
-					foreach ( int other in adjacent[k] )
-						if ( Vector3.Dot( normal, normals[other] ) >= 0.5f ) sum += normals[other];
-					if ( !sum.IsNearlyZero() ) normal = (normal + sum.Normal*1.5f).Normal;
-				}
 				var point = positions[k];
 				var local = point-positions[u];
 				Vector2 uv = default;

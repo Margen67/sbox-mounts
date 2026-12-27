@@ -38,7 +38,7 @@ public sealed partial class RegionStream
 		var stream = scene.GetAllComponents<RegionStream>().FirstOrDefault();
 		if ( stream.IsValid() && stream.regions.GetValueOrDefault(Region(pos)) is { } area )
 			plane = Enumerable.Range(0,4).MinBy(p=>Math.Abs(area.Tiles[p,x&63,y&63].Height*WorldTerrain.Unit-pos.z));
-		Log.Info($"Tile {x},{y},{plane} | region {x>>6},{y>>6} ({((x>>6)<<8)+(y>>6)}) | local {x&63},{y&63} | position {pos} | view Pitch = {scene.Camera.WorldRotation.Angles().pitch:F2}, Yaw = {scene.Camera.WorldRotation.Angles().yaw:F2}");
+		Log.Info($"Tile {x},{y},{plane} | region {x>>6},{y>>6} ({((x>>6)<<8)+(y>>6)}) | local {x&63},{y&63} | position {pos} | camera {scene.Camera.WorldPosition} | view Pitch = {scene.Camera.WorldRotation.Angles().pitch:F2}, Yaw = {scene.Camera.WorldRotation.Angles().yaw:F2}");
 	}
 
 	readonly Dictionary<PlayerController,Vector3> safe = new();

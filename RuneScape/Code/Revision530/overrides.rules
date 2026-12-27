@@ -1,0 +1,314 @@
+3 7 9 16 22 57 59 63 64 73-75 77 78 80 88 101-103 119 132 151 152 160 161 167 168 173 187 201 211
+  texture
+    surface wood
+8 29 30 33 111 134 135 166 276 312 443 495 519 520
+  texture
+    surface grass
+12 82 90 91 109 116 150 159 163 238 241 246 265 266
+  texture
+    surface metal
+17 137 339 638
+  texture
+    surface water
+56 84 122 144 149 476 479
+  texture
+    surface fabric
+61
+  texture
+    damage
+      type FireDamage
+      amount 5
+66 99 123 128 129 154 181 197 300 328 348 425 496 499 504 506 510 512 602 612
+  texture
+    surface dirt
+108 118 156 158 324
+  texture
+    surface glass
+245 384 432 540 595
+  texture
+    surface wood
+301 492 507
+  texture
+    surface ceramic
+993 29771 29782 29835 29841 29858 29859 36366 36527
+  model
+    solid true
+1089 25257 25269 25271 25273 31122 34821 36762
+  model
+    patchSeams true
+1271 1276 2058 2134 2135 4645 4646 7700 7906 13215 23959 25086 27528 27538 27539 34358 35475 35508
+  model
+    patchSeams
+      minHeight 1
+1491 2329 2379 24521 36874
+  model
+    surface water
+    solid passableToPlayers
+1563 1564 1673 1706 40699
+  model
+    patchSeams
+      boundaries false
+      twoSidedTextures 29
+1565 1570 1571 1611 1637 1667 1669 1681-1683 1688 2004 2008 2010 2012 2016 2019 2020 2276 8040 8110
+  model
+    patchSeams
+      boundaries false
+      twoSidedTextures 8
+1575
+  model
+    patchSeams
+      twoSidedTextures 134
+1579 1609 1686 5724 29005 36240 36744
+  model
+    solid false
+1593 1707
+  model
+    patchSeams
+      boundaries false
+      twoSidedTextures 168
+1612 30929 30931
+  model
+    patchSeams
+      boundaries false
+      twoSidedTextures 134
+1632
+  model
+    patchSeams
+      boundaries false
+      twoSidedTextures 134 166
+1641 1645 1702
+  model
+    patchSeams
+      boundaries false
+      twoSidedTextures 166
+1701 16896
+  model
+    patchSeams
+      boundaries false
+      twoSidedTextures 111
+2255 5972 5973 11208 12548 17922 17924 24745 24750 25250 25256 25268 25270 25272 25274 25275 35929
+  model
+    patchSeams
+      minAbsNormalZ .1
+3944 5528 5530 8131
+  model
+    patchSeams
+      boundaries false
+      twoSidedTextures 30
+5356 5358 9500 11547 11548 25106 35487 36429 36451 36678 36712 36772
+  model
+    patchSeams
+      maxHeight 1
+5359
+  model
+    patchSeams
+      minHeight 1
+      undersideWidth 12
+5361
+  model
+    patchSeams
+      minHeight 1
+      minAbsNormalZ .1
+7978
+  model
+    patchSeams
+      boundaries false
+      twoSidedTextures 8 34
+8023
+  model
+    patchSeams
+      boundaries false
+      twoSidedTextures 33
+8157 8900 9746 16914 29225 38583
+  model
+    patchSeams
+      boundaries false
+      twoSidedTextures 8
+9547 11546 12372 14827 24520 27531 36456 36466 36593
+  model
+    patchSeams
+      minHeight 3.5
+13220 35878
+  model
+    patchSeams
+      minHeightPercent 50
+14821
+  model
+    patchSeams
+      minAbsNormalZ .1
+      undersideWidth 8
+16293
+  model
+    surface grass
+    patchSeams
+      boundaries false
+      twoSidedTextures 443
+20389
+  model
+    patchSeams
+      minHeight 1
+      minAbsNormalZ .1
+      undersideWidth 12
+23351
+  model
+    surface water
+25105 36544 36548 36556 36563 36564 36588 36590 36595 36627 36637 36654 36681 36685 36700 36701
+  model
+    patchSeams
+      minAbsNormalZ .1
+      undersideWidth 12
+35930 36431 36492 36565 36594 36598 36600 36607 36632 36636 36644 36647 36650 36655 36660-36662
+  model
+    patchSeams
+      minAbsNormalZ .1
+36469 36515 36780 36785
+  model
+    patchSeams
+      minHeight 1
+36536 // Bridge railing, bottom only
+  model
+    patchSeams
+      boundaries false
+      undersideWidth 25
+      undersideExtension 3
+36543
+  model
+    patchSeams
+      minAbsNormalZ .1
+      baseHeight 18
+      undersideWidth 33
+      twoSidedTextures 63
+36546
+  model
+    patchSeams
+      undersideWidth 22
+36549 36559
+  model
+    patchSeams
+      minAbsNormalZ .1
+      width 6.25
+      baseHeight 16.25
+36561
+  model
+    patchSeams
+      undersideWidth 27
+36569
+  model
+    patchSeams
+      undersideWidth 22
+36570
+  model
+    patchSeams
+      minAbsNormalZ .1
+36596 36613 36621 36624 36625
+  model
+    patchSeams
+      minAbsNormalZ .1
+      undersideWidth 17
+36597
+  model
+    patchSeams
+      minAbsNormalZ .1
+      width 8.5
+      undersideWidth 17
+36605
+  model
+    patchSeams
+      minAbsNormalZ .1
+      baseHeight 21
+      undersideWidth 20
+36657
+  model
+    patchSeams
+      minAbsNormalZ .1
+36658
+  model
+    patchSeams
+      undersideWidth 28
+36664 36665 36680 36691 36692 36695 36698 36708 36716 36724 36735 36740 36759 36761 36767 36774
+  model
+    patchSeams
+      minAbsNormalZ .1
+36699
+  model
+    patchSeams
+      twoSidedTextures 390 550
+36707 36709 36717 36737 36738 36741
+  model
+    patchSeams
+      minAbsNormalZ .1
+      undersideWidth 12
+36710
+  model
+    patchSeams
+      minAbsNormalZ .1
+      undersideWidth 12
+      twoSidedTextures 72
+36711
+  model
+    patchSeams
+      undersideWidth 16
+36715 // Open church gable
+  model
+    patchSeams
+      twoSided true
+      minAbsNormalZ .1
+      undersideWidth 24
+36719
+  model
+    solid passableToPlayers
+36728
+  model
+    patchSeams
+      undersideWidth 16
+36731
+  model
+    patchSeams
+      undersideWidth 16
+36733
+  model
+    patchSeams
+      twoSidedTextures 63 72 390 550
+      minAbsNormalZ .1
+36760
+  model
+    patchSeams
+      minAbsNormalZ .1
+      undersideWidth 35
+36764
+  model
+    patchSeams
+      minAbsNormalZ .1
+      baseHeight 16
+      undersideWidth 35
+36768
+  model
+    solid passableToPlayers
+    patchSeams true
+36770
+  model
+    solid true
+    patchSeams
+      maxHeight 1
+36771
+  model
+    patchSeams
+      minHeight 3.5
+      undersideWidth 27
+36776 36777 36782 36788 36790 36794 36796 36797 36799 38150
+  model
+    patchSeams
+      minAbsNormalZ .1
+36778
+  model
+    patchSeams
+      undersideWidth 12
+36781
+  model
+    patchSeams
+      minAbsNormalZ .1
+36784
+  model
+    patchSeams
+      minAbsNormalZ .1
+      undersideWidth 44

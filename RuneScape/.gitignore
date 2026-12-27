@@ -11,3 +11,6 @@
 
 /build/
 /Code/Revision530/SurfaceRules.g.cs
+!/Tools/Tools.csproj
+/Tools/obj/
+/Tools/bin/

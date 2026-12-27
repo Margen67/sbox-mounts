@@ -59,7 +59,7 @@ SamplerState g_sRSWrap < Filter( ANISOTROPIC ); MaxAniso( 16 ); AddressU( WRAP )
 RenderState( BlendEnable, true );
 RenderState( SrcBlend, SRC_ALPHA );
 RenderState( DstBlend, INV_SRC_ALPHA );
-RenderState( DepthWriteEnable, S_WATER_SURFACE ? true : false );
+RenderState( DepthWriteEnable, true );
 #endif
 #if S_WATER_SURFACE || S_WATERFALL
 float g_flRSUnit < Default( 1 ); >;
@@ -101,6 +101,9 @@ float4 WaterSlice(float2 uv,float frame)
 		m.Opacity = lerp(a,b,frac(tick)*g_vRSOpacity.y)*texel.a*i.vVertexColor.a;
 	#else
 		m.Opacity = i.vSurface.a * i.vVertexColor.a;
+		#if S_TRANSLUCENT && !S_WATER_SURFACE && !S_WATERFALL
+			m.Opacity *= texel.a;
+		#endif
 	#endif
 	#if S_WATERFALL
 		uint flags = uint(i.vImage.y);
@@ -119,7 +122,7 @@ float4 WaterSlice(float2 uv,float frame)
 	m.Roughness = 1;
 	m.Metalness = 0;
 	m.AmbientOcclusion = 1;
-	#if S_WATER_SURFACE
+	#if S_TRANSLUCENT
 		if ( m.Opacity <= 0.0 ) discard;
 	#endif
 	float4 shaded = ShadingModelStandard::Shade( i, m );

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>RS_TEST</DefineConstants>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Code/Revision530/Cache.cs;../Code/BZip2Decoder.cs;../Code/Revision530/Catalog.cs;../Code/Revision530/Palette.cs;../Code/Revision530/ModelData.cs" />
+  </ItemGroup>
+</Project>

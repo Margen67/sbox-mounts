@@ -485,6 +485,12 @@ public sealed partial class RegionStream : Component, Component.IDamageable.IEve
 				// LocType translates after rotation. CacheRig includes this offset for inventory models.
 				var offset = obj.Offset*WorldTerrain.Unit;
 				var placed = origin+offset-rot*offset;
+				// The cache puts wall decals exactly on the tile boundary. Move
+				// only that coincident plane inward by a fraction of a cache unit.
+				if ( shape==4 && Math.Abs(cached.Bounds.Mins.y+WorldTerrain.TileSize*0.5f)<0.001f )
+					placed += rot*Vector3.Left*(WorldTerrain.Unit*0.25f);
+				if ( shape==22 && cached.Bounds.Size.z<0.001f && Math.Abs(low)<0.001f )
+					placed.z += WorldTerrain.Unit*0.25f;
 				if ( loc.Shape is 6 or 7 or 8 )
 					placed += Rotation.FromYaw(-90*angle)*new Vector3(45,45,0)*WorldTerrain.Unit;
 				if ( loc.Shape is 5 or 6 or 8 )

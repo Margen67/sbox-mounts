@@ -4,14 +4,23 @@ The mount reads the original cache through the read-only Steam filesystem. Keep 
 
 ## Install
 
-From the RuneScape folder run the following with Python 3.10+ available. The build validates model texture references against the connected cache. Close the editor before installing.
+From the RuneScape folder use the .NET 11 SDK. The build and inspection commands use the .NET libraries and shared mount source. They need no Python, PowerShell or external NuGet dependencies. Point `FACEPUNCH_ENGINE` or `--engine` at the engine folder for nonstandard Steam libraries.
+
+For the initial setup, link the cache and server config folders under `mounts/RuneScape/Assets/2009scape` in the engine installation. Windows users can use the existing junction helper once.
 
 ```powershell
 .\Connect-Cache.ps1 -Sbox "${env:ProgramFiles(x86)}\Steam\steamapps\common\sbox"
-.\Build-RuneScape.ps1 -Install
 ```
 
-Omit `-Install` for a staged build. Supply `-Sbox` to both scripts for a nonstandard installation. The cache script accepts `-Cache` and `-Configs`.
+On Linux use directory symlinks with the same names. Building requires native ProjectBuild and ShaderCompiler tools or their runnable managed DLLs in `bin/managed`. Only Windows has been tested.
+
+```sh
+dotnet run --project Tools -- check
+dotnet run --project Tools
+dotnet run --project Tools -- --install
+```
+
+Close the editor before installing. The default build stages output under `build/RuneScape`. For validation or inspection on a machine without s&box pass `--cache /path/to/cache`.
 
 | Junction | Default target |
 | --- | --- |
@@ -93,24 +102,39 @@ Set `rs.scale 1.1` to restore the default. The saved range is 0.1 to 5. Restart 
 
 ## Maintenance and checks
 
-Edit [overrides.json](Code/Revision530/overrides.json). Each numeric key can contain an independent model and texture. The PowerShell build runs [generate.py](Code/Revision530/generate.py) for each build. It creates the other half of the partial SurfaceRules class in the staging folder. Commit the JSON and generator. Generated C# stays out of Git. A missing file or unknown key stops the build. Native surface names resolve when s&box loads them.
+Edit [overrides.rules](Code/Revision530/overrides.rules). The generator validates the rules against cache models before compiling a fresh staged SurfaceRules.g.cs. Surface names resolve in the engine.
 
-```json
-{
-  "61": {"texture": {"damage": {"type": "FireDamage", "amount": 5, "interval": 0.6}}},
-  "1570": {"model": {
-    "comment": "Illustrative tree configuration",
-    "surface": "wood",
-    "solid": true,
-    "textures": {"solid": false, "8": {"surface": "grass"}},
-    "colors": {"#804020FF": {"solid": true}, "#0000": {"damage": false}}
-  }}
-}
+```text
+61
+  texture
+    damage
+      type FireDamage
+      amount 5
+1570 // Example tree
+  model
+    surface wood
+    solid true
+    textures
+      solid false
+      8
+        surface grass
+    colors
+      #804020
+        solid true
+      #0000
+        damage false
+    patchSeams
+      boundaries false
+      twoSidedTextures 8
 ```
+
+Use two spaces per level, a single space between tokens and one property per line. Omit tabs, blank lines, trailing spaces and the final newline. Use `// text` after one space or at the preceding line's indentation. Block comments use `/* text */`. Use explicit booleans, integers or decimals like `.5` without redundant zeros. The default damage interval is .6 seconds. Use the shortest lossless RGB or RGBA hex spelling. Group identical blocks with ascending space-separated IDs or inclusive ranges like `1641-1645 1650`. Order groups by their first ID. Each expanded ID must be unique. Texture lists follow the same rules. A single value needs no brackets.
+
+Use `dotnet run --project Tools -- inspect` to write `build/inspection/models.jsonc` and `textures.jsonc`. Optional `--model 14821` and `--texture 30` filters narrow the reports. Each model has base triangle counts by texture and RGBA plus per-object recolors and retextures. The reverse index also includes object substitutions. Reports describe source triangles before seam repair and animation.
 
 Each property resolves in order from face color, specific model texture, textured defaults, model, global texture and native behavior. Colors are pre-lighting palette RGB and inverse transparency on the original face. Global textures may disable collision. Only model rules can force it or set `"passableToPlayers"`. Damage intervals use seconds and contacts share a cooldown for identical rules per victim. FireDamage uses the engine fire and burn tags. RuneNpc actors are excluded.
 
-Use `patchSeams: true` for planar convex boundary faces. Openings can share a corner. The generated faces also contribute to collision. An object may set width, baseHeight and undersideWidth in native units. Set boundaries to false for edge-only repairs. Boundary constraints accept minHeight and minAbsNormalZ as exclusive lower bounds, maxHeight and maxAbsNormalZ as inclusive upper bounds, minHeightPercent and maxHeightPercent from 0 through 100, minArea, maxArea and maxWidth. A comment has no runtime cost.
+Use `patchSeams true` for eligible boundaries or an indented block for more control. Set `boundaries false` to restrict repairs to explicit options. An undersideExtension continues a bottom strip across a recessed tile joint in native units. Openings can share a corner. The generated faces also contribute to collision. An object may set width, baseHeight and undersideWidth in native units. Set boundaries to false for edge-only repairs. Boundary constraints accept minHeight and minAbsNormalZ as exclusive lower bounds, maxHeight and maxAbsNormalZ as inclusive upper bounds, minHeightPercent and maxHeightPercent from 0 through 100, minArea, maxArea and maxWidth. A comment has no runtime cost.
 
 [Regression instructions](Regression/README.md) cover the RT4 audio comparisons, camera alignment, s&box captures, doors, labels and weapon checks.
 
@@ -126,6 +150,6 @@ For a smoke test, check the Grand Exchange clerks 6528–6531, kill NPCs 1, 180 
 
 ### Shoreline regression checks
 
-Run `Regression/compare.py` with the editor and capture arguments plus `--views 23 35 36 46`. Each view produces three images separated by one client yaw step. Check for checkerboard gaps, a visible whirlpool, white cracks along the bank and rectangular sand edges respectively. The runner restores the previous interpolation and ID filters after each editor probe. The projection comparison checks camera alignment. Inspect the images separately for material and geometry changes.
+Run `Regression/compare.py` with the editor and capture arguments plus `--views 22 34 35 45`. Each view produces three images separated by one client yaw step. Check for checkerboard gaps, a visible whirlpool, white cracks along the bank and rectangular sand edges respectively. The runner restores the previous interpolation and ID filters after each editor probe. The projection comparison checks camera alignment. Inspect the images separately for material and geometry changes.
 
 The underwater mesh uses the wet tile footprint for unpainted beds. Adjacent full edges split only where a raised shoreline midpoint requires a matching vertex. The rendered bed and its collision share those triangles.

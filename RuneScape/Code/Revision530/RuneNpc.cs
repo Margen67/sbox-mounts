@@ -237,7 +237,7 @@ public sealed partial class RuneNpc : BaseNpc, Component.IPressable
 				var speed = Mover.Velocity.WithZ(0);
 				float z = -Vector3.Dot(speed,floor.Normal)/floor.Normal.z;
 				Mover.Velocity = speed.WithZ(z);
-				if ( IsAirborne ) WorldPosition = floor.EndPosition;
+				if ( IsAirborne || WorldPosition.z < floor.EndPosition.z ) WorldPosition = floor.EndPosition;
 			}
 		}
 		if ( Mobile && (PhysicsCarrier.IsValid() || !Mover.MotionEnabled || (!Swimmer && IsAirborne)) )

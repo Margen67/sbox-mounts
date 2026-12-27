@@ -36,40 +36,7 @@ internal sealed class CatalogEntry( int id )
 
 	public static IEnumerable<CatalogEntry> Read( Cache530 cache )
 	{
-		var objects = new Dictionary<int,CatalogEntry>();
-		foreach ( var (group, files) in cache.Table( 16 ) )
-		foreach ( int file in files )
-		{
-			var entry = new CatalogEntry( group * 256 + file );
-			entry.ReadObject( cache.File( 16, group, file ) );
-			objects.Add( entry.Id, entry );
-		}
-		foreach ( var entry in objects.Values )
-		{
-			// No player varbits exist in Sandbox. Use the first visible form.
-			if ( entry.Models.Length == 0 && entry.Variants != null )
-			{
-				foreach ( int child in entry.Variants )
-				{
-					if ( !objects.TryGetValue( child, out var form ) || form.Models.Length == 0 ) continue;
-					entry.Models = form.Models;
-					entry.Opens |= form.Opens;
-					if ( entry.Actions.Count == 0 ) entry.Actions.AddRange(form.Actions);
-					entry.Name ??= form.Name;
-					entry.Scale = form.Scale;
-					entry.Colors = form.Colors;
-					entry.Offset = form.Offset;
-					entry.Mirror = form.Mirror;
-					entry.Textures = form.Textures;
-					entry.Shapes = form.Shapes;
-					entry.Animation = form.Animation;
-					entry.ContourType = form.ContourType;
-					entry.ContourAmount = form.ContourAmount;
-					break;
-				}
-			}
-			yield return entry;
-		}
+		foreach ( var obj in Objects(cache) ) yield return obj;
 
 		using var input = cache.Configs( "item_configs" );
 		using var items = JsonDocument.Parse( input );
@@ -107,6 +74,44 @@ internal sealed class CatalogEntry( int id )
 			entry.ReadItem( cache.File( 19, group, file ) );
 			if ( entry.Models[0] < 0 && entry.linked >= 0 )
 				entry.ReadItem( cache.File( 19, entry.linked >> 8, entry.linked & 255 ) );
+			yield return entry;
+		}
+	}
+
+	public static IEnumerable<CatalogEntry> Objects(Cache530 cache)
+	{
+		var objects = new Dictionary<int,CatalogEntry>();
+		foreach ( var (group, files) in cache.Table( 16 ) )
+		foreach ( int file in files )
+		{
+			var entry = new CatalogEntry( group * 256 + file );
+			entry.ReadObject( cache.File( 16, group, file ) );
+			objects.Add( entry.Id, entry );
+		}
+		foreach ( var entry in objects.Values )
+		{
+			// No player varbits exist in Sandbox. Use the first visible form.
+			if ( entry.Models.Length == 0 && entry.Variants != null )
+			{
+				foreach ( int child in entry.Variants )
+				{
+					if ( !objects.TryGetValue( child, out var form ) || form.Models.Length == 0 ) continue;
+					entry.Models = form.Models;
+					entry.Opens |= form.Opens;
+					if ( entry.Actions.Count == 0 ) entry.Actions.AddRange(form.Actions);
+					entry.Name ??= form.Name;
+					entry.Scale = form.Scale;
+					entry.Colors = form.Colors;
+					entry.Offset = form.Offset;
+					entry.Mirror = form.Mirror;
+					entry.Textures = form.Textures;
+					entry.Shapes = form.Shapes;
+					entry.Animation = form.Animation;
+					entry.ContourType = form.ContourType;
+					entry.ContourAmount = form.ContourAmount;
+					break;
+				}
+			}
 			yield return entry;
 		}
 	}

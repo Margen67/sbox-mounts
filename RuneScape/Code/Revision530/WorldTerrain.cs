@@ -191,10 +191,11 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 			if ( (!hasOverlay || tile.Shape != 0) && mount.Floors.Under.TryGetValue(tile.Underlay,out var bottom) )
 			{
 				// RT4 emits an opaque base and ordered material passes at shared corners.
-				var a = CornerFloor(x,y,p) ?? bottom;
-				var b = CornerFloor(x+1,y,p) ?? a;
-				var c = CornerFloor(x,y+1,p) ?? a;
-				var d = CornerFloor(x+1,y+1,p) ?? a;
+				int Plane(int i,int j) => p<0 && shoreVertices.Contains((i*128,j*128)) ? 0 : p;
+				var a = CornerFloor(x,y,Plane(x,y)) ?? bottom;
+				var b = CornerFloor(x+1,y,Plane(x+1,y)) ?? a;
+				var c = CornerFloor(x,y+1,Plane(x,y+1)) ?? a;
+				var d = CornerFloor(x+1,y+1,Plane(x+1,y+1)) ?? a;
 				var outline = p<0 && !hasOverlay ? Underlay[tile.Shape] : Overlay[hasOverlay ? tile.Shape : 0];
 				(int,int,int,int) keys = (Key(a),Key(b),Key(c),Key(d));
 				if ( keys.Item1 == keys.Item2 && keys.Item1 == keys.Item3 && keys.Item1 == keys.Item4 )
@@ -244,8 +245,9 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 					bool shore = p < 0 && shoreVertices.Contains((x*128+a,y*128+b));
 					float h = Height(u,v,shore ? 0 : p);
 					if ( water && Height(u,v,-1)<h ) h = Math.Min(level,h);
-					var normal = new Vector3( Height(u,v+1,p)-Height(u,v-1,p), Height(u-1,v,p)-Height(u+1,v,p),256 ).Normal;
 					int colorPlane = shore ? 0 : p;
+					var normal = new Vector3( Height(u,v+1,colorPlane)-Height(u,v-1,colorPlane),
+						Height(u-1,v,colorPlane)-Height(u+1,v,colorPlane),256 ).Normal;
 					var tint = mount.Floors.Modulate( layer.Texture,blend ? Vector3.Lerp(
 						Vector3.Lerp(Blend(x,y,colorPlane),Blend(x+1,y,colorPlane),a/128f),
 						Vector3.Lerp(Blend(x,y+1,colorPlane),Blend(x+1,y+1,colorPlane),a/128f),b/128f) : Linear(layer.Rgb) );

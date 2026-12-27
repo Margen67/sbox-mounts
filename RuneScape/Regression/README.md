@@ -14,7 +14,7 @@ For the engine tests, launch a separate editor project with the latest installed
 python Regression/compare.py C:/src/rt4 C:/src/2009scape/Server/data/cache --jdk C:/jdk21 --project C:/test/InstCheck --cli C:/sbox/bin/managed/sbox-cli.exe --quiet --capture C:/temp/rs-views
 ```
 
-Omit `--capture` to skip the 141 PNGs. Use `--views 22 23 36 41 46` to capture only selected locations. Run `python Regression/rules.py <cache>` to test generation, validation and removal of obsolete overrides. Quiet mode prints only failures. Use a directory outside Git. The scripts run code in the selected editor and should be reviewed before running against an unfamiliar checkout.
+Omit `--capture` to skip the 162 PNGs. Use `--views 21 22 35 40 45` to capture only selected locations. Run `python Regression/rules.py <cache>` to test generation, validation and removal of obsolete overrides. Quiet mode prints only failures. Use a directory outside Git. The scripts run code in the selected editor and should be reviewed before running against an unfamiliar checkout.
 
 * Sound 704 compares signed samples before gain with a 1% error ceiling. Track 36, 76 and 496 compare 50 ms RMS windows over the first 30 seconds. A cosine below 0.95 fails. Feeding both mixers Java-decoded samples isolates the MIDI code. This ignores intentional master gain and does not validate the engine Vorbis decoder, stereo or timbre.
 * CameraProbe drives RT4 Camera and ScriptRunner.projectToScreen. Each views.json row holds the reported player XYZ and pitch/yaw. The test assumes an eye 60 s&box units above the report. It quantizes both cameras to cache units and 2048 angle steps, then checks nine points at each of three adjacent yaw steps. The horizontal field of view is 73.74 degrees at 768 by 576 with a 512 pixel focal length. Three pixels of tolerance cover client integer projection. These checks measure projection, not client image output.
@@ -56,3 +56,9 @@ A five-second editor profiler capture during a synthetic Lumbridge load ended wi
 The source mesh cache is bounded by vertex and entry counts. It is scoped to the active stream. Disk caching covers decoded map groups. Geometry is still prepared in memory. The static GPU upload layout uses 48 bytes per vertex and the skinned layout 56, compared with 68 before batching. Engine packing and live resource overhead are additional. The mesh API on this build accepts 32-bit indices. Reordering transparent triangles or collision faces can break blending and debug picking.
 
 For each reported position, take the three yaw samples from views.json and compare the same static scene across angles. Moving NPCs can dominate the dungeon result. Temporarily hide them in the disposable capture scene when measuring static surfaces, then verify gameplay with them visible.
+
+### Seam audit
+
+Run `Regression/Seams.csx` through the s&box editor's run_csharp command with the mount loaded. The probe reads generated mesh buffers for configured repairs. For seven pairs of opposing directions it tests the nearest visible winding at each covered pixel on a 48 by 48 grid. Interior openings occluded by solid geometry are excluded from the visibility counts. Boundary counts include exposed ends that may be covered by neighboring placements. A positive leak count requires review. Zero sampled leaks does not prove a watertight model.
+
+Views 46 through 53 cover the fountain, church, bridge underside, overhead roof, riverbank, footprints, windows and leaves. The similar Lumbridge wall cameras were merged. All coordinates from the original position reports are player origins. The comparison adds the standing eye height once.
