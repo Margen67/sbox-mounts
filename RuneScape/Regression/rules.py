@@ -80,3 +80,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert run(base+child+"inherit model 1570\n\t\tsurface metal")==run(base+child+base.split("\t\t",1)[1].replace("wood","metal"))
     run("1\n  model\n    solid false","Indent with tabs")
     run("1\n\t\tmodel","one tab per level")
+    wood_model = prefix+"surface wood\n\t\t"
+    run(wood_model+"textures\n\t\t\tsurface wood","Redundant surface")
+    run(wood_model+"textures\n\t\t\t8\n\t\t\t\tsurface Wood","Redundant surface")
+    run(wood_model+"colors\n\t\t\t#abc\n\t\t\t\tsurface wood","Redundant surface")
+    run(prefix+"textures\n\t\t\tsurface wood\n\t\t\t8\n\t\t\t\tsurface wood","Redundant surface")
+    run("8"+wood+"\n"+prefix+"textures\n\t\t\t8\n\t\t\t\tsurface wood","Redundant surface")
+    run("8"+wood+"\n"+prefix+"inherit texture 8\n\t\tsurface wood","Redundant surface")
+    run("8"+wood+"\n"+prefix+"surface metal\n\t\ttextures\n\t\t\t8\n\t\t\t\tsurface wood")
+    run(wood_model+"textures\n\t\t\tsurface glass\n\t\t\t8\n\t\t\t\tsurface wood")

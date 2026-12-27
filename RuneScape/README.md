@@ -124,7 +124,7 @@ Each top-level ID can contain a global `texture` rule, a `model` rule, or both. 
 4. The model's defaults.
 5. The global texture rule, then native behavior.
 
-Use `solid false` to disable collision. Repeating an inherited `solid true` is an error. A more specific rule can restore collision after `false` or `passableToPlayers`. Model rules also accept `solid true` to force collision or `solid passableToPlayers` to allow walking through while keeping weapon hits. Damage intervals are in seconds and default to `.6`. Identical damage rules share a cooldown per victim. RuneScape NPCs are exempt.
+Use `solid false` to disable collision. Repeating an inherited `solid true` or assigning the same surface as the fallback is an error. A more specific rule can restore collision after `false` or `passableToPlayers`. Model rules also accept `solid true` to force collision or `solid passableToPlayers` to allow walking through while keeping weapon hits. Damage intervals are in seconds and default to `.6`. Identical damage rules share a cooldown per victim. RuneScape NPCs are exempt.
 
 ### Inherit rules
 
@@ -145,7 +145,7 @@ Use `inherit texture ID` or `inherit model ID` to reuse an existing block. Refer
 
 In this example, texture 80 on model 1667 keeps the water surface but forces collision. For whole models, use `inherit model 1565` directly under `model`. Only properties valid at the destination can be inherited.
 
-Use the lowest matching ID as the shared source. If model 1570 only inherits model 1565, reference 1565 directly. A chain is valid when the intermediate rule changes a property. Missing references, cycles and redundant chains are errors.
+Write single properties directly. For shared blocks with multiple properties, use the lowest matching ID as the source. If model 1570 only inherits model 1565, reference 1565 directly. A chain is valid when the intermediate rule changes a property. Missing references, cycles and redundant chains are errors.
 
 ### File format
 

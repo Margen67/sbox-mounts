@@ -115,6 +115,8 @@ sealed class Node(string file, int line, int column, string key, string value)
 
     static Node Merge(Node parent,Node local)
     {
+        if (local.Key=="surface" && local.Value.Equals(parent.Value,StringComparison.OrdinalIgnoreCase))
+            throw local.Error($"Redundant surface {local.Value}. Already inherited from line {parent.Line}");
         if (local.Value!="" || parent.Value!="") return local;
         var merged=local.Copy(local.Key);
         // Expand grouped keys only while merging so an override for one ID

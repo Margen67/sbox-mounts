@@ -78,7 +78,14 @@ sealed class Generator(Cache530 cache)
             throw solid.Error($"Redundant solid true. Already inherited from line {inherited.Line}");
     }
 
-    void Model(int id,Node model)
+    static void CheckSurface(Node node,Node fallback)
+    {
+        if (fallback!=null && node.Find("surface") is {} surface &&
+            surface.Value.Equals(fallback.Value,StringComparison.OrdinalIgnoreCase))
+            throw surface.Error($"Redundant surface {surface.Value}. Already assigned on line {fallback.Line}");
+    }
+
+    void Model(int id,Node model,Dictionary<int,Node> globalSurfaces)
     {
         Rule("Base",id.ToString(),model);
         HashSet<int> actual = null;
@@ -88,12 +95,17 @@ sealed class Generator(Cache530 cache)
             if (!actual.Contains(tex)) throw n.Error($"Model {id} has no texture {tex}. Available: {string.Join(' ',actual.Order())}");
         }
         var modelSolid = model.Find("solid");
+        var modelSurface = model.Find("surface");
+        bool sameSurface = modelSurface!=null;
         // Colors can match both plain and textured faces, including object retextures.
         bool allSolid = modelSolid?.Value=="true";
         if (model.Find("textures") is {} textures)
         {
             Rule("Textured",id.ToString(),textures);
             CheckSolid(textures,modelSolid);
+            CheckSurface(textures,modelSurface);
+            var texturedSurface = textures.Find("surface") ?? modelSurface;
+            sameSurface &= texturedSurface==modelSurface;
             var texturedSolid = textures.Find("solid") ?? modelSolid;
             allSolid &= texturedSolid?.Value=="true";
             foreach (var (tex,n) in textures.Groups(checkMerges:false))
@@ -101,6 +113,8 @@ sealed class Generator(Cache530 cache)
                 Check(n,tex);
                 Rule("Specific",$"({id}, {tex})",n);
                 CheckSolid(n,texturedSolid);
+                CheckSurface(n,texturedSurface ?? globalSurfaces.GetValueOrDefault(tex));
+                sameSurface &= n.Find("surface")==null;
                 allSolid &= (n.Find("solid") ?? texturedSolid)?.Value=="true";
             }
         }
@@ -122,6 +136,7 @@ sealed class Generator(Cache530 cache)
                 if (color.Length!=shortForm.Length+1) throw n.Error($"Use #{shortForm}");
                 Rule("ColorRule",$"({id}, 0x{hex}u)",n);
                 if (allSolid) CheckSolid(n,modelSolid);
+                if (sameSurface) CheckSurface(n,modelSurface);
             }
             Emit("HasColors",id.ToString(),"true");
         }
@@ -171,12 +186,14 @@ sealed class Generator(Cache530 cache)
     public string Generate(Node root)
     {
         var repairs = new List<int>();
-        foreach (var (id,m,texture) in root.ResolveRules())
+        var rules = root.ResolveRules().ToArray();
+        var globalSurfaces = rules.Where(r=>r.Texture!=null).ToDictionary(r=>r.Id,r=>r.Texture.Find("surface"));
+        foreach (var (id,m,texture) in rules)
         {
             Rule("Global",id.ToString(),texture);
             if (m!=null)
             {
-                Model(id,m);
+                Model(id,m,globalSurfaces);
                 if (m.Find("patchSeams")!=null) repairs.Add(id);
             }
         }
