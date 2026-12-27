@@ -122,7 +122,7 @@ Each top-level ID can contain a global `texture` rule, a `model` rule, or both. 
 4. The model's defaults.
 5. The global texture rule, then native behavior.
 
-Use `solid false` to disable collision. Model rules also accept `solid true` to force collision or `solid passableToPlayers` to allow walking through while keeping weapon hits. Damage intervals are in seconds and default to `.6`. Identical damage rules share a cooldown per victim. RuneScape NPCs are exempt.
+Use `solid false` to disable collision. Repeating an inherited `solid true` is an error. A more specific rule can restore collision after `false` or `passableToPlayers`. Model rules also accept `solid true` to force collision or `solid passableToPlayers` to allow walking through while keeping weapon hits. Damage intervals are in seconds and default to `.6`. Identical damage rules share a cooldown per victim. RuneScape NPCs are exempt.
 
 ### File format
 

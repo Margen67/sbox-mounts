@@ -25,6 +25,14 @@ with tempfile.TemporaryDirectory() as tmp:
     data = run(prefix+"surface unknown_native_surface\n    colors\n      #8aB\n        solid true")
     assert "0x88AABBFFu" in data and "unknown_native_surface" in data
     assert "1570" not in run("1-3 5 // Test\n  model\n    solid false")
+    base = prefix+"solid true\n    "
+    run(base+"textures\n      solid true","Redundant solid true")
+    run(base+"textures\n      8\n        solid true","Redundant solid true")
+    run(prefix+"textures\n      solid true\n      8\n        solid true","Redundant solid true")
+    run(base+"colors\n      #abc\n        solid true","Redundant solid true")
+    for override in ("false","passableToPlayers"):
+        run(base+"textures\n      solid "+override+"\n      8\n        solid true")
+        run(base+"textures\n      8\n        solid "+override+"\n    colors\n      #abc\n        solid true")
     run(prefix+"patchSeams\n      twoSidedTextures 8")
     run(prefix+"patchSeams\n      twoSidedTextures 65535","no texture")
     for suffix, message in [

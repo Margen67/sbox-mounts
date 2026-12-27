@@ -72,6 +72,12 @@ sealed class Generator(Cache530 cache)
         if (args.Count>0) Emit(method,key,"new("+string.Join(", ",args)+")");
     }
 
+    static void CheckSolid(Node node,Node inherited)
+    {
+        if (node.Find("solid") is { Value: "true" } solid && inherited?.Value=="true")
+            throw solid.Error($"Redundant solid true. Already inherited from line {inherited.Line}");
+    }
+
     void Model(int id,Node model)
     {
         Rule("Base",id.ToString(),model);
@@ -81,13 +87,21 @@ sealed class Generator(Cache530 cache)
             actual ??= Mesh.Read(cache,id).Select(x=>x.Texture).Where(t=>t>=0).ToHashSet();
             if (!actual.Contains(tex)) throw n.Error($"Model {id} has no texture {tex}. Available: {string.Join(' ',actual.Order())}");
         }
+        var modelSolid = model.Find("solid");
+        // Colors can match both plain and textured faces, including object retextures.
+        bool allSolid = modelSolid?.Value=="true";
         if (model.Find("textures") is {} textures)
         {
             Rule("Textured",id.ToString(),textures);
+            CheckSolid(textures,modelSolid);
+            var texturedSolid = textures.Find("solid") ?? modelSolid;
+            allSolid &= texturedSolid?.Value=="true";
             foreach (var (tex,n) in textures.Groups())
             {
                 Check(n,tex);
                 Rule("Specific",$"({id}, {tex})",n);
+                CheckSolid(n,texturedSolid);
+                allSolid &= (n.Find("solid") ?? texturedSolid)?.Value=="true";
             }
         }
         if (model.Find("colors") is {} colors)
@@ -107,6 +121,7 @@ sealed class Generator(Cache530 cache)
                 if (!seen.Add(hex)) throw n.Error($"Duplicate color {color}");
                 if (color.Length!=shortForm.Length+1) throw n.Error($"Use #{shortForm}");
                 Rule("ColorRule",$"({id}, 0x{hex}u)",n);
+                if (allSolid) CheckSolid(n,modelSolid);
             }
             Emit("HasColors",id.ToString(),"true");
         }
