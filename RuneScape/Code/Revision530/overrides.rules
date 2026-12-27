@@ -6,28 +6,28 @@
     surface grass
 9
   texture
-    inherit texture 3
+    surface wood
 12
   texture
     surface metal
 16
   texture
-    inherit texture 3
+    surface wood
 17
   texture
     surface water
 22
   texture
-    inherit texture 3
+    surface wood
 29 30 33
   texture
-    inherit texture 8
+    surface grass
 56
   texture
     surface fabric
 57 59
   texture
-    inherit texture 3
+    surface wood
 61
   texture
     damage
@@ -35,181 +35,181 @@
       amount 5
 63 64
   texture
-    inherit texture 3
+    surface wood
 66
   texture
     surface dirt
 73-75 77 78 80
   texture
-    inherit texture 3
+    surface wood
 82
   texture
-    inherit texture 12
+    surface metal
 84
   texture
-    inherit texture 56
+    surface fabric
 88
   texture
-    inherit texture 3
+    surface wood
 90 91
   texture
-    inherit texture 12
+    surface metal
 99
   texture
-    inherit texture 66
+    surface dirt
 101-103
   texture
-    inherit texture 3
+    surface wood
 108
   texture
     surface glass
 109
   texture
-    inherit texture 12
+    surface metal
 111
   texture
-    inherit texture 8
+    surface grass
 116
   texture
-    inherit texture 12
+    surface metal
 118
   texture
-    inherit texture 108
+    surface glass
 119
   texture
-    inherit texture 3
+    surface wood
 122
   texture
-    inherit texture 56
+    surface fabric
 123 128 129
   texture
-    inherit texture 66
+    surface dirt
 132
   texture
-    inherit texture 3
+    surface wood
 134 135
   texture
-    inherit texture 8
+    surface grass
 137
   texture
-    inherit texture 17
+    surface water
 144 149
   texture
-    inherit texture 56
+    surface fabric
 150
   texture
-    inherit texture 12
+    surface metal
 151 152
   texture
-    inherit texture 3
+    surface wood
 154
   texture
-    inherit texture 66
+    surface dirt
 156 158
   texture
-    inherit texture 108
+    surface glass
 159
   texture
-    inherit texture 12
+    surface metal
 160 161
   texture
-    inherit texture 3
+    surface wood
 163
   texture
-    inherit texture 12
+    surface metal
 166
   texture
-    inherit texture 8
+    surface grass
 167 168 173
   texture
-    inherit texture 3
+    surface wood
 181
   texture
-    inherit texture 66
+    surface dirt
 187
   texture
-    inherit texture 3
+    surface wood
 197
   texture
-    inherit texture 66
+    surface dirt
 201 211
   texture
-    inherit texture 3
+    surface wood
 238 241
   texture
-    inherit texture 12
+    surface metal
 245
   texture
-    inherit texture 3
+    surface wood
 246 265 266
   texture
-    inherit texture 12
+    surface metal
 276
   texture
-    inherit texture 8
+    surface grass
 300
   texture
-    inherit texture 66
+    surface dirt
 301
   texture
     surface ceramic
 312
   texture
-    inherit texture 8
+    surface grass
 324
   texture
-    inherit texture 108
+    surface glass
 328
   texture
-    inherit texture 66
+    surface dirt
 339
   texture
-    inherit texture 17
+    surface water
 348
   texture
-    inherit texture 66
+    surface dirt
 384
   texture
-    inherit texture 3
+    surface wood
 425
   texture
-    inherit texture 66
+    surface dirt
 432
   texture
-    inherit texture 3
+    surface wood
 443
   texture
-    inherit texture 8
+    surface grass
 476 479
   texture
-    inherit texture 56
+    surface fabric
 492
   texture
-    inherit texture 301
+    surface ceramic
 495
   texture
-    inherit texture 8
+    surface grass
 496 499 504 506
   texture
-    inherit texture 66
+    surface dirt
 507
   texture
-    inherit texture 301
+    surface ceramic
 510 512
   texture
-    inherit texture 66
+    surface dirt
 519 520
   texture
-    inherit texture 8
+    surface grass
 540 595
   texture
-    inherit texture 3
+    surface wood
 602 612
   texture
-    inherit texture 66
+    surface dirt
 638
   texture
-    inherit texture 17
+    surface water
 993
   model
     solid true
