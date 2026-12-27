@@ -54,7 +54,7 @@ public sealed partial class RegionStream : Component, Component.ExecuteInEditor,
 	[Property] public int StartY { get; set; } = 50;
 	readonly Dictionary<(int,int),Task<RegionData>> reading = new();
 	readonly Dictionary<(int,int),Task<Prepared>> building = new();
-	readonly Dictionary<(int,int),List<(Vector3 Position,CatalogEntry Entry,string Models,int[] Textures,int[] Unmapped,(int X,int Y,int Plane) Tile)>> labels = new();
+	readonly Dictionary<(int,int),List<(Vector3 Position,CatalogEntry Entry,int[] Models,int[] Textures,int[] Unmapped,(int X,int Y,int Plane) Tile)>> labels = new();
 	readonly Dictionary<GameObject,((int,int) Key,int[] Ends,int[] Labels)> picks = new();
 
 	void Forget((int,int) key)
@@ -299,7 +299,7 @@ public sealed partial class RegionStream : Component, Component.ExecuteInEditor,
 		return false;
 	}
 
-	readonly record struct Part(HdBatch Batch,string Ids,int[] Textures,int[] Unmapped,BBox Bounds);
+	readonly record struct Part(HdBatch Batch,int[] Ids,int[] Textures,int[] Unmapped,BBox Bounds);
 	// Completed source batches are immutable. Placements transform copies only.
 	readonly Dictionary<(int,int,bool),Part> sharedParts = new();
 	readonly Queue<(int,int,bool)> age = new();
@@ -315,7 +315,7 @@ public sealed partial class RegionStream : Component, Component.ExecuteInEditor,
 		var rig = new CacheRig(reader,null,part);
 		rig.Read(0);
 		var batch = CacheModel.MakeMesh(rig,mount.Floors,wall);
-		var result = new Part(batch,model >= 0 ? model.ToString() : string.Join(",",obj.Models),batch.TextureIds().ToArray(),
+		var result = new Part(batch,model >= 0 ? [model] : obj.Models,batch.TextureIds().ToArray(),
 			rig.Textures.Where((t,i)=>t>=0 && !SurfaceRules.Mapped(rig.SourceModels[i],t)).Distinct().Order().ToArray(),rig.Positions.Count>0 ? BBox.FromPoints(rig.Positions) : default);
 		lock ( sharedParts )
 		{
@@ -336,7 +336,7 @@ public sealed partial class RegionStream : Component, Component.ExecuteInEditor,
 	sealed class Prepared
 	{
 		public readonly HdBatch Ground = new(), Liquid = new(), Scenery = new(), Decor = new();
-		public readonly List<(Vector3 Position,CatalogEntry Entry,string Models,int[] Textures,int[] Unmapped,(int X,int Y,int Plane) Tile)> Labels = new();
+		public readonly List<(Vector3 Position,CatalogEntry Entry,int[] Models,int[] Textures,int[] Unmapped,(int X,int Y,int Plane) Tile)> Labels = new();
 		public readonly List<(CatalogEntry Entry,Vector3 Origin)> Sounds = new();
 		public readonly List<(CatalogEntry Entry,Vector3 Origin,Rotation Rotation,HdBatch Mesh,(int X,int Y,int Plane) Tile,int Angle,int Shape)> Dynamic = new();
 	}

@@ -159,6 +159,17 @@ internal sealed partial class CacheRig( Cache530 cache, NpcDefinition npc, Catal
 		return true;
 	}
 
+	// Decode one part with the same recolors and face exclusions as the renderer.
+	internal string[] DebugColors( int model, Floors floors )
+	{
+		Mesh(model,Vector3.Zero);
+		var colors = new HashSet<uint>();
+		for ( int i=0; i<Faces.Count; i++ )
+			if ( !floors.Flipped.Contains(Textures[i]) || OpacityMaterial != null )
+				colors.Add(SurfaceRules.FaceColor(Faces[i].Color,Alpha[i]));
+		return colors.Order().Select(c=>$"#{c:X8}").ToArray();
+	}
+
 	void Mesh( int id, Vector3 translation )
 	{
 		if ( RuneScapeMount.Marker(id) ) return;

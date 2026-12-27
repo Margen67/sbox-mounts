@@ -29,8 +29,10 @@ internal static partial class SurfaceRules
 		if ( texture >= 0 )
 			rule = Specific(model,texture).Over(Textured(model)).Over(rule).Over(Global(texture));
 		if ( !HasColors(model) ) return rule;
-		uint rgba = (uint)CacheModel.Channel(hsl,1.0/3)<<24 | (uint)CacheModel.Channel(hsl,0)<<16 |
-			(uint)CacheModel.Channel(hsl,-1.0/3)<<8 | (uint)(255-alpha);
-		return ColorRule(model,rgba).Over(rule);
+		return ColorRule(model,FaceColor(hsl,alpha)).Over(rule);
 	}
+
+	internal static uint FaceColor(int hsl,int alpha) =>
+		(uint)CacheModel.Channel(hsl,1.0/3)<<24 | (uint)CacheModel.Channel(hsl,0)<<16 |
+			(uint)CacheModel.Channel(hsl,-1.0/3)<<8 | (uint)(255-alpha);
 }

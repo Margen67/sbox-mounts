@@ -54,6 +54,7 @@ Square brackets mark optional arguments. For coordinates, use spaces, commas or 
 | `rs.setspawn` | `[destination]` or `reset` | Set your respawn point for this session. Omit the destination to save your current position and view. |
 | `rs.getpos` | — | Print tile, plane, region, local coordinates, player and camera positions, pitch and yaw. |
 | `rs.debug_ids` | `models,npcs` | Show any comma-separated combination of models, NPCs, entities, objects and textures. Case-insensitive. |
+| `rs.debug_ids` | `colors` or `vertex_colors` | Show distinct pre-lighting triangle colors as `#RRGGBBAA` after recoloring. Each debug row starts with `M` and the model ID. |
 | `rs.debug_ids` | `all` or `off` | Show all regular categories and missing interaction warnings, or clear the display. |
 | `rs.debug_ids` | `textures_unmapped` | Show textures without a global or applicable model override. Excluded from `all`. |
 | `rs.debug_ids_distance` | `1–8192` | Set the label range in s&box units. Default 320. |

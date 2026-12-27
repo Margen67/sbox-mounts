@@ -36,6 +36,22 @@ var delta=(door.WorldPosition-pos)/46.75f;
 var dist=pos.Distance(door.WorldPosition);
 var turned=door.WorldRotation.Angles().yaw;
 use.Press(e);
-ConsoleSystem.Run("rs.debug_ids ALL");scene.GameTick(1f/60);ConsoleSystem.Run("rs.getpos");var screen=scene.GetAllComponents<ScreenPanel>().FirstOrDefault(); int labels=screen?.GetPanel()?.Children.OfType<Sandbox.UI.Label>().Count(l=>l.Text.Contains(" M "))??-1; ConsoleSystem.Run("rs.debug_ids off");
+var previousIds=ConsoleSystem.GetValue("rs.debug_ids");
+int labels=0;
+try{
+    foreach(var filter in new[]{"ALL","VeRtEx_CoLoRs","colors","objects"}){
+        ConsoleSystem.Run("rs.debug_ids "+filter);
+        for(int tick=0;tick<8;tick++)scene.GameTick(1f/60);
+        var screen=scene.GetAllComponents<ScreenPanel>().FirstOrDefault(o=>o.GameObject.Name=="RuneScape HUD");
+        var rows=screen?.GetPanel()?.Children.OfType<Sandbox.UI.Label>()
+            .Where(l=>l.Style.Display!=Sandbox.UI.DisplayMode.None).Select(l=>l.Text).ToArray()??Array.Empty<string>();
+        if(rows.Length==0 || rows.Any(t=>!t.StartsWith("M ") || !int.TryParse(t.Split(' ')[1],out _)))
+            throw new Exception("Expected model prefix for rs.debug_ids "+filter);
+        if(filter!="objects" && !rows.Any(t=>t.Split(' ').Any(v=>v.StartsWith("#") && v.Length==9)))
+            throw new Exception("Missing vertex color for rs.debug_ids "+filter);
+        if(filter=="ALL")labels=rows.Length;
+    }
+    ConsoleSystem.Run("rs.getpos");
+}finally{ConsoleSystem.Run("rs.debug_ids "+(string.IsNullOrEmpty(previousIds)?"off":previousIds));}
 return new{dx=delta.y,dy=-delta.x,yaw,turned,labels,count=doors.Length,door.Name,ok,dist,closed=pos.Distance(door.WorldPosition),music=Game.Music.Track?.ResourcePath,fish=scene.GetAllObjects(true).Count(o=>o.Name.Contains("Fishing spot"))};
 }finally{scene.Destroy();}

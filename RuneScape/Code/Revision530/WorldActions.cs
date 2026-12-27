@@ -6,7 +6,7 @@ public sealed partial class RegionStream
 	public static float DebugDistance { get; set; } = 320;
 	static string filters = "";
 	static string[] selections = [];
-	[ConVar("rs.debug_ids", Help="Comma-separated objects, entities, models, textures, textures_unmapped, npcs or all. Use off to clear.")]
+	[ConVar("rs.debug_ids", Help="Comma-separated objects, entities, models, colors (vertex_colors), textures, textures_unmapped, npcs or all. Use off to clear.")]
 	public static string DebugIds
 	{
 		get => filters;
@@ -14,9 +14,9 @@ public sealed partial class RegionStream
 		{
 			var ids = (value ?? "").ToLowerInvariant().Split(',',StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 			if ( ids.Length == 1 && ids[0] is "off" or "none" ) ids = [];
-			if ( ids.Any(x => x is not ("all" or "models" or "objects" or "entities" or "textures" or "textures_unmapped" or "npcs")) )
+			if ( ids.Any(x => x is not ("all" or "colors" or "vertex_colors" or "models" or "objects" or "entities" or "textures" or "textures_unmapped" or "npcs")) )
 			{
-				Log.Error("rs.debug_ids expects models,npcs,entities,objects,textures,textures_unmapped or all. Use off to clear.");
+				Log.Error("rs.debug_ids expects models,colors,vertex_colors,npcs,entities,objects,textures,textures_unmapped or all. Use off to clear.");
 				return;
 			}
 			selections = ids.Distinct().ToArray();
@@ -279,12 +279,17 @@ public sealed partial class RegionStream
 
 	ScreenPanel idScreen;
 	readonly List<Sandbox.UI.Label> captions = new();
+	readonly Dictionary<(int Model,int Entry,bool Npc),string[]> debugColors = new();
+
 	void DrawLabels()
 	{
 		if ( !Scene.Camera.IsValid() || Screen.Height < 16 || Screen.Width < 1 ) return;
 		var camera = Scene.Camera;
 		if ( !Debugging && !Input.MouseCursorVisible && (sign == null || signTime) && !idScreen.IsValid() ) return;
 		var ids = selections;
+		bool colors = ids.Contains("colors") || ids.Contains("vertex_colors") || ids.Contains("all");
+		if ( !colors && debugColors.Count>0 ) debugColors.Clear();
+		bool decoded = false;
 		bool Show(string id) => ids.Contains("all") || ids.Contains(id);
 		var draws = new List<(string Text,Vector2 Position,Color Tint)>();
 		void Print(string text,Vector2 pos,Color color) => draws.Add((text,pos,color));
@@ -330,15 +335,40 @@ public sealed partial class RegionStream
 
 		if ( sign != null && !signTime ) Print(sign,Screen.Size*0.5f,Color.Yellow);
 		var pendingLabels = new List<(Vector2 Pixel,float Height,float HalfWidth,string Text,Color Tint)>();
-		void Label(Vector3 pos,string text)
+		void Label(Vector3 pos,string details,int[] models,CatalogEntry entry,NpcDefinition npc = null)
 		{
-			if ( camera.WorldPosition.Distance(pos)>DebugDistance ) return;
+			if ( models.Length==0 || camera.WorldPosition.Distance(pos)>DebugDistance ) return;
 			var screen = camera.BBoxToScreenPixels(new BBox(pos-0.1f,pos+0.1f),out var visible).Center;
-			float half = text.Length*4.5f+6;
-			if ( !visible || screen.x<half || screen.x+half>Screen.Width || screen.y<10 || screen.y+10>Screen.Height ) return;
+			if ( !visible || screen.x<0 || screen.x>Screen.Width || screen.y<10 || screen.y+10>Screen.Height ) return;
 			var sight = Scene.Trace.Ray(camera.WorldPosition,pos).WithoutTags("trigger","player").Run();
 			bool blocked = sight.Hit && sight.EndPosition.Distance(pos)>WorldTerrain.TileSize*0.5f;
-			pendingLabels.Add((screen,pos.z,half,text,Color.White.WithAlpha(blocked ? 0.45f : 1f)));
+			var tint = Color.White.WithAlpha(blocked ? 0.45f : 1f);
+			void Row(string text)
+			{
+				float half = text.Length*4.5f+6;
+				if ( half*2>Screen.Width ) return;
+				var pixel = new Vector2(Math.Clamp(screen.x,half,Screen.Width-half),screen.y);
+				pendingLabels.Add((pixel,pos.z,half,text,tint));
+			}
+			foreach ( int model in models )
+			{
+				var prefix = $"M {model}";
+				var title = details.Length==0 ? prefix : $"{prefix} {details}";
+				if ( !colors ) { Row(title); continue; }
+				var key = (model,npc?.Id ?? entry.Id,npc!=null);
+				if ( !debugColors.TryGetValue(key,out var palette) )
+				{
+					// Bound cold work when many new models enter the view together.
+					if ( decoded ) { Row(title); continue; }
+					decoded = true;
+					if ( debugColors.Count>=2048 ) debugColors.Clear();
+					var rig = new CacheRig(mount.Reader(),npc,entry);
+					debugColors[key] = palette = rig.DebugColors(model,mount.Floors);
+				}
+				if ( palette.Length==0 ) Row(title);
+				for ( int i=0; i<palette.Length; i+=4 )
+					Row((i==0 ? title : prefix)+" "+string.Join(" ",palette,i,Math.Min(4,palette.Length-i)));
+			}
 		}
 		void StackLabels()
 		{
@@ -362,8 +392,7 @@ public sealed partial class RegionStream
 			var screen = camera.BBoxToScreenPixels(new BBox(pos-1,pos+1),out bool visible).Center;
 			if ( !visible ) return;
 			string label = Show("npcs") || (npc.ObjectNpc && Show("entities")) ? $"N {Named(npc.Id,npc.Name)}" : "";
-			if ( Show("models") ) label += $" M {string.Join(",",npc.Models)}";
-			if ( label.Length > 0 ) Label(pos+Vector3.Up*12,label);
+			if ( colors || Show("models") || label.Length>0 ) Label(pos+Vector3.Up*12,label,npc.Models,null,npc);
 		}
 		if ( Debugging ) foreach ( var npc in Scene.GetAllComponents<RuneNpc>() )
 			if ( mount.Npcs.TryGetValue(npc.DefinitionId,out var definition) )
@@ -376,8 +405,7 @@ public sealed partial class RegionStream
 			else if ( mount.Objects.TryGetValue(identity.Id,out var entry) )
 			{
 				string label = Show("entities") || Show("objects") ? $"E {Named(entry.Id,entry.Name)}" : "";
-				if ( Show("models") ) label += $" M {string.Join(",",entry.Models)}";
-				if ( label.Length>0 ) Label(pos,label);
+				if ( colors || Show("models") || label.Length>0 ) Label(pos,label,entry.Models,entry);
 			}
 		}
 		if ( !Debugging && !Input.MouseCursorVisible ) { Paint(); return; }
@@ -407,12 +435,11 @@ public sealed partial class RegionStream
 				var pos = origin+item.Position;
 				if ( !Debugging && item.Entry.Actions.Count==0 ) continue;
 				if ( !pointed && camera.WorldPosition.Distance(pos) > Math.Max(160,DebugDistance) ) continue;
-				string obj = $"O {Named(item.Entry.Id,item.Entry.Name)}", model = $" M {item.Models}";
+				string obj = $"O {Named(item.Entry.Id,item.Entry.Name)}";
 				string label = Show("objects") || Show("entities") ? obj : "";
-				if ( Show("models") ) label += model;
 				var textures = Show("textures") ? item.Textures : ids.Contains("textures_unmapped") ? item.Unmapped : null;
 				if ( textures is { Length: >0 } ) label += $" T {string.Join(",",textures)}";
-				if ( label.Length > 0 ) Label(pos,label);
+				if ( colors || Show("models") || label.Length>0 ) Label(pos,label.TrimStart(),item.Models,item.Entry);
 				if ( pointed || exact<0 && hit.Hit && pos.Distance(hit.EndPosition) < best )
 				{
 					best = pos.Distance(hit.EndPosition);
