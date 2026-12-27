@@ -1,867 +1,880 @@
 3 7
-  texture
-    surface wood
+	texture
+		surface wood
 8
-  texture
-    surface grass
+	texture
+		surface grass
 9
-  texture
-    surface wood
+	texture
+		surface wood
 12
-  texture
-    surface metal
+	texture
+		surface metal
 16
-  texture
-    surface wood
+	texture
+		surface wood
 17
-  texture
-    surface water
+	texture
+		surface water
 22
-  texture
-    surface wood
+	texture
+		surface wood
 29 30 33
-  texture
-    surface grass
+	texture
+		surface grass
 56
-  texture
-    surface fabric
+	texture
+		surface fabric
 57 59
-  texture
-    surface wood
+	texture
+		surface wood
 61
-  texture
-    damage
-      type FireDamage
-      amount 5
+	texture
+		damage
+			type FireDamage
+			amount 5
 63 64
-  texture
-    surface wood
+	texture
+		surface wood
 66
-  texture
-    surface dirt
+	texture
+		surface dirt
 73-75 77 78 80
-  texture
-    surface wood
+	texture
+		surface wood
 82
-  texture
-    surface metal
+	texture
+		surface metal
 84
-  texture
-    surface fabric
+	texture
+		surface fabric
 88
-  texture
-    surface wood
+	texture
+		surface wood
 90 91
-  texture
-    surface metal
+	texture
+		surface metal
 99
-  texture
-    surface dirt
+	texture
+		surface dirt
 101-103
-  texture
-    surface wood
+	texture
+		surface wood
 108
-  texture
-    surface glass
+	texture
+		surface glass
 109
-  texture
-    surface metal
+	texture
+		surface metal
 111
-  texture
-    surface grass
+	texture
+		surface grass
 116
-  texture
-    surface metal
+	texture
+		surface metal
 118
-  texture
-    surface glass
+	texture
+		surface glass
 119
-  texture
-    surface wood
+	texture
+		surface wood
 122
-  texture
-    surface fabric
+	texture
+		surface fabric
 123 128 129
-  texture
-    surface dirt
+	texture
+		surface dirt
 132
-  texture
-    surface wood
+	texture
+		surface wood
 134 135
-  texture
-    surface grass
+	texture
+		surface grass
 137
-  texture
-    surface water
+	texture
+		surface water
 144 149
-  texture
-    surface fabric
+	texture
+		surface fabric
 150
-  texture
-    surface metal
+	texture
+		surface metal
 151 152
-  texture
-    surface wood
+	texture
+		surface wood
 154
-  texture
-    surface dirt
+	texture
+		surface dirt
 156 158
-  texture
-    surface glass
+	texture
+		surface glass
 159
-  texture
-    surface metal
+	texture
+		surface metal
 160 161
-  texture
-    surface wood
+	texture
+		surface wood
 163
-  texture
-    surface metal
+	texture
+		surface metal
 166
-  texture
-    surface grass
+	texture
+		surface grass
 167 168 173
-  texture
-    surface wood
+	texture
+		surface wood
 181
-  texture
-    surface dirt
+	texture
+		surface dirt
 187
-  texture
-    surface wood
+	texture
+		surface wood
 197
-  texture
-    surface dirt
+	texture
+		surface dirt
 201 211
-  texture
-    surface wood
+	texture
+		surface wood
 238 241
-  texture
-    surface metal
+	texture
+		surface metal
 245
-  texture
-    surface wood
+	texture
+		surface wood
 246 265 266
-  texture
-    surface metal
+	texture
+		surface metal
 276
-  texture
-    surface grass
+	texture
+		surface grass
 300
-  texture
-    surface dirt
+	texture
+		surface dirt
 301
-  texture
-    surface ceramic
+	texture
+		surface ceramic
 312
-  texture
-    surface grass
+	texture
+		surface grass
 324
-  texture
-    surface glass
+	texture
+		surface glass
 328
-  texture
-    surface dirt
+	texture
+		surface dirt
 339
-  texture
-    surface water
+	texture
+		surface water
 348
-  texture
-    surface dirt
+	texture
+		surface dirt
 384
-  texture
-    surface wood
+	texture
+		surface wood
 425
-  texture
-    surface dirt
+	texture
+		surface dirt
 432
-  texture
-    surface wood
+	texture
+		surface wood
 443
-  texture
-    surface grass
+	texture
+		surface grass
 476 479
-  texture
-    surface fabric
+	texture
+		surface fabric
 492
-  texture
-    surface ceramic
+	texture
+		surface ceramic
 495
-  texture
-    surface grass
+	texture
+		surface grass
 496 499 504 506
-  texture
-    surface dirt
+	texture
+		surface dirt
 507
-  texture
-    surface ceramic
+	texture
+		surface ceramic
 510 512
-  texture
-    surface dirt
+	texture
+		surface dirt
 519 520
-  texture
-    surface grass
+	texture
+		surface grass
 540 595
-  texture
-    surface wood
+	texture
+		surface wood
 602 612
-  texture
-    surface dirt
+	texture
+		surface dirt
 638
-  texture
-    surface water
+	texture
+		surface water
 993
-  model
-    solid true
+	model
+		solid true
 1071 1089
-  model
-    solid true
-    patchSeams true
+	model
+		solid true
+		patchSeams true
 1271 1276
-  model
-    patchSeams
-      minHeight 1
+	model
+		patchSeams
+			minHeight 1
 1491
-  model
-    surface water
-    solid passableToPlayers
+	model
+		surface water
+		solid passableToPlayers
 1497
-  model
-    textures
-      17
-        solid false
+	model
+		textures
+			17
+				solid false
 1563 1564
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 29
+	model
+		patchSeams
+			boundaries false
+			twoSidedTextures 29
 1565 1570 1571
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 8
+	model
+		patchSeams
+			boundaries false
+			twoSidedTextures 8
 1575
-  model
-    patchSeams
-      twoSidedTextures 134
+	model
+		patchSeams
+			twoSidedTextures 134
 1579
-  model
-    solid false
+	model
+		solid false
 1593
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 168
+	model
+		patchSeams
+			boundaries false
+			twoSidedTextures 168
 1609
-  model
-    inherit model 1579
+	model
+		inherit model 1579
 1611
-  model
-    inherit model 1565
+	model
+		inherit model 1565
 1612
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 134
+	model
+		patchSeams
+			boundaries false
+			twoSidedTextures 134
 1632
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 134 166
+	model
+		patchSeams
+			boundaries false
+			twoSidedTextures 134 166
 1637
-  model
-    inherit model 1565
+	model
+		inherit model 1565
 1641
-  model
-    solid false
-    patchSeams
-      boundaries false
-      twoSidedTextures 166
+	model
+		solid false
+		patchSeams
+			boundaries false
+			twoSidedTextures 166
 1643
-  model
-    solid false
-    patchSeams
-      boundaries false
-      twoSidedTextures 57
+	model
+		solid false
+		patchSeams
+			boundaries false
+			twoSidedTextures 57
 1645
-  model
-    inherit model 1641
+	model
+		inherit model 1641
 1667 1669
-  model
-    inherit model 1565
+	model
+		inherit model 1565
 1673
-  model
-    inherit model 1563
+	model
+		inherit model 1563
 1681-1683
-  model
-    inherit model 1565
+	model
+		inherit model 1565
 1686
-  model
-    inherit model 1579
+	model
+		inherit model 1579
 1688
-  model
-    inherit model 1565
+	model
+		inherit model 1565
 1701
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 111
+	model
+		patchSeams
+			boundaries false
+			twoSidedTextures 111
 1702
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 166
+	model
+		patchSeams
+			boundaries false
+			twoSidedTextures 166
 1706
-  model
-    inherit model 1563
+	model
+		inherit model 1563
 1707
-  model
-    inherit model 1593
+	model
+		inherit model 1593
 1917
-  model
-    patchSeams
-      minAbsNormalZ .1
+	model
+		patchSeams
+			minAbsNormalZ .1
 2004 2008 2010 2012 2016 2019 2020
-  model
-    inherit model 1565
+	model
+		inherit model 1565
 2058 2134 2135
-  model
-    inherit model 1271
+	model
+		inherit model 1271
 2255
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 2276
-  model
-    inherit model 1565
+	model
+		inherit model 1565
 2329 2379
-  model
-    inherit model 1491
+	model
+		inherit model 1491
 3944
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 30
+	model
+		patchSeams
+			boundaries false
+			twoSidedTextures 30
 4645 4646
-  model
-    inherit model 1271
+	model
+		inherit model 1271
 5356 5358
-  model
-    patchSeams
-      maxHeight 1
+	model
+		patchSeams
+			maxHeight 1
 5359
-  model
-    patchSeams
-      minHeight 1
-      undersideWidth 12
+	model
+		patchSeams
+			minHeight 1
+			undersideWidth 12
 5361
-  model
-    patchSeams
-      minHeight 1
-      minAbsNormalZ .1
+	model
+		patchSeams
+			minHeight 1
+			minAbsNormalZ .1
 5528 5530
-  model
-    inherit model 3944
+	model
+		inherit model 3944
 5724
-  model
-    inherit model 1579
+	model
+		inherit model 1579
 5972 5973
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 7700 7906
-  model
-    inherit model 1271
+	model
+		inherit model 1271
 7978
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 8 34
+	model
+		patchSeams
+			boundaries false
+			twoSidedTextures 8 34
 8023
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 33
+	model
+		patchSeams
+			boundaries false
+			twoSidedTextures 33
 8040 8110
-  model
-    inherit model 1565
+	model
+		inherit model 1565
 8131
-  model
-    inherit model 3944
+	model
+		inherit model 3944
 8157
-  model
-    inherit model 1565
+	model
+		inherit model 1565
 8226
-  model
-    textures
-      187
-        solid false
+	model
+		textures
+			187
+				solid false
 8900
-  model
-    inherit model 1565
+	model
+		inherit model 1565
 9437
-  model
-    inherit model 1071
+	model
+		inherit model 1071
 9500
-  model
-    inherit model 5356
+	model
+		inherit model 5356
 9547
-  model
-    patchSeams
-      minHeight 3.5
+	model
+		patchSeams
+			minHeight 3.5
 9746
-  model
-    inherit model 1565
+	model
+		inherit model 1565
 11208
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 11546
-  model
-    inherit model 9547
+	model
+		inherit model 9547
 11547 11548
-  model
-    inherit model 5356
+	model
+		inherit model 5356
 12372
-  model
-    inherit model 9547
+	model
+		inherit model 9547
 12548
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 13215
-  model
-    inherit model 1271
+	model
+		inherit model 1271
 13220
-  model
-    patchSeams
-      minHeightPercent 50
+	model
+		patchSeams
+			minHeightPercent 50
 14821
-  model
-    patchSeams
-      minAbsNormalZ .1
-      undersideWidth 8
+	model
+		patchSeams
+			minAbsNormalZ .1
+			undersideWidth 8
 14827
-  model
-    inherit model 9547
+	model
+		inherit model 9547
 16293
-  model
-    surface grass
-    patchSeams
-      boundaries false
-      twoSidedTextures 443
+	model
+		surface grass
+		patchSeams
+			boundaries false
+			twoSidedTextures 443
 16896
-  model
-    inherit model 1701
+	model
+		inherit model 1701
 16914
-  model
-    inherit model 1565
+	model
+		inherit model 1565
 17922 17924
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 20389
-  model
-    patchSeams
-      minHeight 1
-      minAbsNormalZ .1
-      undersideWidth 12
+	model
+		patchSeams
+			minHeight 1
+			minAbsNormalZ .1
+			undersideWidth 12
 23351
-  model
-    surface water
+	model
+		surface water
 23959
-  model
-    inherit model 1271
+	model
+		inherit model 1271
 24520
-  model
-    textures
-      638
-        solid passableToPlayers
-    patchSeams
-      minHeight 3.5
+	model
+		textures
+			638
+				solid passableToPlayers
+		patchSeams
+			minHeight 3.5
 24521
-  model
-    inherit model 1491
+	model
+		inherit model 1491
 24745 24750
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 25086
-  model
-    inherit model 1271
+	model
+		inherit model 1271
 25105
-  model
-    patchSeams
-      minAbsNormalZ .1
-      undersideWidth 12
+	model
+		patchSeams
+			minAbsNormalZ .1
+			undersideWidth 12
 25106
-  model
-    inherit model 5356
+	model
+		inherit model 5356
 25250 25256
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 25257
-  model
-    patchSeams true
+	model
+		patchSeams true
 25268
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 25269
-  model
-    inherit model 25257
+	model
+		inherit model 25257
 25270
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 25271
-  model
-    inherit model 25257
+	model
+		inherit model 25257
 25272
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 25273
-  model
-    inherit model 25257
+	model
+		inherit model 25257
 25274 25275
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 27528
-  model
-    inherit model 1271
+	model
+		inherit model 1271
 27531
-  model
-    inherit model 9547
+	model
+		inherit model 9547
 27538 27539
-  model
-    inherit model 1271
+	model
+		inherit model 1271
 29005
-  model
-    inherit model 1579
+	model
+		inherit model 1579
 29225
-  model
-    inherit model 1565
+	model
+		inherit model 1565
 29771 29782 29835 29841 29858 29859
-  model
-    inherit model 993
+	model
+		inherit model 993
 30929 30931
-  model
-    inherit model 1612
+	model
+		inherit model 1612
 31122
-  model
-    inherit model 25257
+	model
+		inherit model 25257
 34358
-  model
-    inherit model 1271
+	model
+		inherit model 1271
 34821
-  model
-    inherit model 25257
+	model
+		inherit model 25257
 35387
-  model
-    inherit model 993
+	model
+		inherit model 993
 35475
-  model
-    inherit model 1271
+	model
+		inherit model 1271
 35487
-  model
-    inherit model 5356
+	model
+		inherit model 5356
 35508
-  model
-    inherit model 1271
+	model
+		inherit model 1271
 35878
-  model
-    inherit model 13220
+	model
+		inherit model 13220
 35929 35930
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36240
-  model
-    inherit model 1579
+	model
+		inherit model 1579
 36366
-  model
-    inherit model 993
+	model
+		inherit model 993
 36429
-  model
-    inherit model 5356
+	model
+		inherit model 5356
 36431
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36451
-  model
-    inherit model 5356
+	model
+		inherit model 5356
 36456 36466
-  model
-    inherit model 9547
+	model
+		inherit model 9547
 36469
-  model
-    inherit model 1271
+	model
+		inherit model 1271
 36492
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36515
-  model
-    inherit model 1271
+	model
+		inherit model 1271
 36527
-  model
-    inherit model 993
+	model
+		inherit model 993
 36536 // Bridge railing, bottom only
-  model
-    patchSeams
-      boundaries false
-      undersideWidth 25
-      undersideExtension 3
+	model
+		patchSeams
+			boundaries false
+			undersideWidth 25
+			undersideExtension 3
 36543
-  model
-    patchSeams
-      minAbsNormalZ .1
-      baseHeight 18
-      undersideWidth 33
-      twoSidedTextures 63
+	model
+		patchSeams
+			minAbsNormalZ .1
+			baseHeight 18
+			undersideWidth 33
+			twoSidedTextures 63
 36544
-  model
-    inherit model 25105
+	model
+		inherit model 25105
 36546
-  model
-    patchSeams
-      undersideWidth 22
+	model
+		patchSeams
+			undersideWidth 22
 36548
-  model
-    inherit model 25105
+	model
+		inherit model 25105
 36549
-  model
-    patchSeams
-      minAbsNormalZ .1
-      width 6.25
-      baseHeight 16.25
+	model
+		patchSeams
+			minAbsNormalZ .1
+			width 6.25
+			baseHeight 16.25
 36556
-  model
-    inherit model 25105
+	model
+		inherit model 25105
 36559
-  model
-    inherit model 36549
+	model
+		inherit model 36549
 36561
-  model
-    patchSeams
-      undersideWidth 27
+	model
+		patchSeams
+			undersideWidth 27
 36563 36564
-  model
-    inherit model 25105
+	model
+		inherit model 25105
 36565
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36569
-  model
-    inherit model 36546
+	model
+		inherit model 36546
 36570
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36588 36590
-  model
-    inherit model 25105
+	model
+		inherit model 25105
 36593
-  model
-    inherit model 9547
+	model
+		inherit model 9547
 36594
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36595
-  model
-    inherit model 25105
+	model
+		inherit model 25105
 36596
-  model
-    patchSeams
-      minAbsNormalZ .1
-      undersideWidth 17
+	model
+		patchSeams
+			minAbsNormalZ .1
+			undersideWidth 17
 36597
-  model
-    patchSeams
-      minAbsNormalZ .1
-      width 8.5
-      undersideWidth 17
+	model
+		patchSeams
+			minAbsNormalZ .1
+			width 8.5
+			undersideWidth 17
 36598 36600
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36605
-  model
-    patchSeams
-      minAbsNormalZ .1
-      baseHeight 21
-      undersideWidth 20
+	model
+		patchSeams
+			minAbsNormalZ .1
+			baseHeight 21
+			undersideWidth 20
 36607
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36613 36621 36624 36625
-  model
-    inherit model 36596
+	model
+		inherit model 36596
 36627
-  model
-    inherit model 25105
+	model
+		inherit model 25105
 36632 36636
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36637
-  model
-    inherit model 25105
+	model
+		inherit model 25105
 36644 36647 36650
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36654
-  model
-    inherit model 25105
+	model
+		inherit model 25105
 36655 36657
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36658
-  model
-    patchSeams
-      undersideWidth 28
+	model
+		patchSeams
+			undersideWidth 28
 36660-36662 36664 36665
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36678
-  model
-    inherit model 5356
+	model
+		inherit model 5356
 36680
-  model
-    inherit model 1917
-36681 36685
-  model
-    inherit model 25105
-36691 36692 36695 36698
-  model
-    inherit model 1917
+	model
+		inherit model 1917
+36681
+	model
+		inherit model 25105
+		patchSeams
+			twoSidedTextures 63 390 550
+36685
+	model
+		inherit model 25105
+36691 36692
+	model
+		inherit model 1917
+36693
+	model
+		patchSeams
+			boundaries false
+			twoSidedTextures 63 390 550
+36695 36698
+	model
+		inherit model 1917
 36699
-  model
-    patchSeams
-      twoSidedTextures 390 550
+	model
+		patchSeams
+			twoSidedTextures 390 550
 36700 36701 36707
-  model
-    inherit model 25105
+	model
+		inherit model 25105
 36708
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36709
-  model
-    inherit model 25105
+	model
+		inherit model 25105
 36710
-  model
-    patchSeams
-      minAbsNormalZ .1
-      undersideWidth 12
-      twoSidedTextures 72
+	model
+		patchSeams
+			minAbsNormalZ .1
+			undersideWidth 12
+			twoSidedTextures 72
 36711
-  model
-    patchSeams
-      undersideWidth 16
+	model
+		patchSeams
+			undersideWidth 16
 36712
-  model
-    inherit model 5356
+	model
+		inherit model 5356
 36715 // Open church gable
-  model
-    patchSeams
-      twoSided true
-      minAbsNormalZ .1
-      undersideWidth 24
+	model
+		patchSeams
+			twoSided true
+			minAbsNormalZ .1
+			undersideWidth 24
 36716
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36717
-  model
-    inherit model 25105
+	model
+		inherit model 25105
 36719
-  model
-    solid passableToPlayers
+	model
+		solid passableToPlayers
 36724
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36728 36731
-  model
-    inherit model 36711
+	model
+		inherit model 36711
 36733
-  model
-    patchSeams
-      twoSidedTextures 63 72 390 550
-      minAbsNormalZ .1
+	model
+		patchSeams
+			twoSidedTextures 63 72 390 550
+			minAbsNormalZ .1
 36735
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36737 36738
-  model
-    inherit model 25105
+	model
+		inherit model 25105
 36740
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36741
-  model
-    inherit model 25105
+	model
+		inherit model 25105
 36744
-  model
-    inherit model 1579
+	model
+		inherit model 1579
 36759
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36760
-  model
-    patchSeams
-      minAbsNormalZ .1
-      undersideWidth 35
+	model
+		patchSeams
+			minAbsNormalZ .1
+			undersideWidth 35
 36761
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36762
-  model
-    inherit model 25257
+	model
+		inherit model 25257
 36764
-  model
-    patchSeams
-      minAbsNormalZ .1
-      baseHeight 16
-      undersideWidth 35
+	model
+		patchSeams
+			minAbsNormalZ .1
+			baseHeight 16
+			undersideWidth 35
 36767
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36768
-  model
-    solid passableToPlayers
-    patchSeams true
+	model
+		solid passableToPlayers
+		patchSeams true
 36770
-  model
-    solid true
-    patchSeams
-      maxHeight 1
+	model
+		solid true
+		patchSeams
+			maxHeight 1
 36771
-  model
-    patchSeams
-      minHeight 3.5
-      undersideWidth 27
+	model
+		patchSeams
+			minHeight 3.5
+			undersideWidth 27
 36772
-  model
-    inherit model 5356
+	model
+		inherit model 5356
 36774 36776 36777
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36778
-  model
-    patchSeams
-      undersideWidth 12
+	model
+		patchSeams
+			undersideWidth 12
 36780
-  model
-    inherit model 1271
+	model
+		inherit model 1271
 36781 36782
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36784
-  model
-    patchSeams
-      minAbsNormalZ .1
-      undersideWidth 44
+	model
+		patchSeams
+			minAbsNormalZ .1
+			undersideWidth 44
 36785
-  model
-    inherit model 1271
+	model
+		inherit model 1271
 36788 36790 36794 36796 36797 36799
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 36874
-  model
-    inherit model 1491
+	model
+		inherit model 1491
 38150
-  model
-    inherit model 1917
+	model
+		inherit model 1917
 38583
-  model
-    inherit model 1565
+	model
+		inherit model 1565
 40699
-  model
-    inherit model 1563
+	model
+		inherit model 1563

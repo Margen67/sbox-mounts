@@ -155,14 +155,16 @@ sealed class Node(string file, int line, int column, string key, string value)
         for (int i = 0; i < lines.Length; i++)
         {
             var raw = lines[i];
-            int indent = raw.Length - raw.TrimStart(' ').Length;
+            int indent = raw.Length - raw.TrimStart('\t').Length;
             Exception Fail(string msg, int? col = null) => new InvalidDataException($"{path}({i+1},{col ?? indent+1}): {msg}");
             if (raw.Length == 0 || indent == raw.Length) throw Fail("Blank lines and final newlines are forbidden");
-            if (raw.Contains('\t')) throw Fail("Tab",raw.IndexOf('\t')+1);
+            if (raw[indent]==' ') throw Fail("Indent with tabs, not spaces");
+            int tab = raw.IndexOf('\t',indent);
+            if (tab>=0) throw Fail("Tab outside indentation",tab+1);
             if (char.IsWhiteSpace(raw[^1])) throw Fail("Trailing whitespace",raw.Length);
             var text = raw[indent..];
             bool comment = depth > 0 || text.StartsWith("//") || text.StartsWith("/*");
-            if (comment && indent != previous) throw Fail($"Expected {previous} spaces before comment");
+            if (comment && indent != previous) throw Fail($"Expected {previous} tabs before comment");
             var code = new System.Text.StringBuilder();
             for (int j=0; j<text.Length; j++)
             {
@@ -196,8 +198,8 @@ sealed class Node(string file, int line, int column, string key, string value)
             if (text.Length==0) continue;
             if (text.Contains("  ") || text.StartsWith(' ') || text.Any(c=>char.IsWhiteSpace(c)&&c!=' ') ||
                 text.IndexOfAny([',','"','\'','[',']','{','}',';',':'])>=0) throw Fail("Unexpected punctuation or spacing");
-            int level = indent/2;
-            if (indent%2!=0 || level>=stack.Count) throw Fail("Expected two spaces per level");
+            int level = indent;
+            if (level>=stack.Count) throw Fail("Expected one tab per level");
             stack.RemoveRange(level+1,stack.Count-level-1);
             var parent = stack[^1];
             if (parent.Value!="") throw Fail("Cannot nest under a scalar");

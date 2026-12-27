@@ -4,6 +4,76 @@ internal sealed partial class HdBatch
 {
 	readonly Dictionary<int,List<(int Material,int Start)>> repair = new();
 
+	// A patch must have a clear sightline to the exterior on its front side.
+	// Check the completed mesh before compacting any material buffer so results
+	// don't depend on material order. Original and explicit reverse faces stay.
+	void CullHiddenPatches(Dictionary<int,int> starts)
+	{
+		var hidden = new List<(int Material,int Start)>();
+		bool Clear(Vector3 point,Vector3 direction)
+		{
+			foreach ( var list in buffers.Values )
+			for ( int j=0; j<list.Count; j+=3 )
+			{
+				var a=list[j].Position;
+				var ab=list[j+1].Position-a;
+				var ac=list[j+2].Position-a;
+				var p=Vector3.Cross(direction,ac);
+				float det=Vector3.Dot(ab,p);
+				// Trace back from the potential viewer. Only front faces occlude.
+				if ( det>=-0.00001f ) continue;
+				var offset=point-a;
+				float u=Vector3.Dot(offset,p);
+				if ( u>0 || u<det ) continue;
+				var q=Vector3.Cross(offset,ab);
+				float v=Vector3.Dot(direction,q);
+				if ( v>0 || u+v<det ) continue;
+				if ( Vector3.Dot(ac,q)<det*0.001f ) return false;
+			}
+			return true;
+		}
+
+		bool Visible(Vector3 a,Vector3 b,Vector3 c)
+		{
+			var normal=Vector3.Cross(b-a,c-a).Normal;
+			var center=(a+b+c)/3;
+			if ( Clear(center,normal) ) return true;
+			var u=(b-a).Normal;
+			var v=Vector3.Cross(normal,u);
+			foreach ( var point in new[]{center,center*0.1f+a*0.9f,center*0.1f+b*0.9f,center*0.1f+c*0.9f} )
+			{
+				if ( point!=center && Clear(point,normal) ) return true;
+				for ( int x=-1; x<=1; x++ )
+				for ( int y=-1; y<=1; y++ )
+				{
+					if ( x==0 && y==0 ) continue;
+					var radial=u*x+v*y;
+					if ( Clear(point,normal+radial) || Clear(point,normal+radial*5) ) return true;
+				}
+			}
+			return false;
+		}
+
+		foreach ( var (material,list) in buffers )
+		for ( int i=list.Count-3; i>=starts.GetValueOrDefault(material); i-=3 )
+			if ( !Visible(list[i].Position,list[i+1].Position,list[i+2].Position) )
+				hidden.Add((material,i));
+
+		// Remove in descending order, keeping the collision rule with its triangle.
+		foreach ( var (material,i) in hidden )
+		{
+			var list=buffers[material];
+			int last=list.Count-3;
+			if ( i!=last )
+			{
+				for ( int k=0; k<3; k++ ) list[i+k]=list[last+k];
+				faceSurfaces[(material,i)]=faceSurfaces.GetValueOrDefault((material,last));
+			}
+			faceSurfaces.Remove((material,last));
+			list.RemoveRange(last,3);
+		}
+	}
+
 	// Count geometric edges across material and UV boundaries.
 	void CloseEdges(int id,List<(int Material,int Start)> faces)
 	{

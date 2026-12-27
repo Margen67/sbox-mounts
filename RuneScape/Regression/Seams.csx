@@ -9,6 +9,14 @@ var make=asm.GetType("RuneScape.CacheModel").GetMethod("MakeMesh",flags);
 var rules=asm.GetType("RuneScape.SurfaceRules");
 var models=(int[])rules.GetMethod("SeamModels",flags).Invoke(null,null);
 var rt=asm.GetType("RuneScape.CacheRig");
+// Placing the church wall as scenery must not manufacture an inner shell.
+var wallRig=rt.GetConstructors(flags).First().Invoke(new object[]{cache,null,null});
+rt.GetMethod("Read",flags).Invoke(wallRig,new object[]{36722});
+int VertexCount(bool wall){
+    var mesh=make.Invoke(null,new[]{wallRig,Field(host,"Floors"),(object)wall});
+    return (int)mesh.GetType().GetProperty("VertexCount",flags).GetValue(mesh);
+}
+if(VertexCount(true)!=VertexCount(false))throw new Exception("Unexpected reverse faces on church wall 36722");
 var results=new List<object>();
 var directions=new Vector3[]{Vector3.Up,Vector3.Left,Vector3.Forward,new(1,1,1),new(-1,1,1),new(1,-1,1),new(-1,-1,1)};
 foreach(int id in models){

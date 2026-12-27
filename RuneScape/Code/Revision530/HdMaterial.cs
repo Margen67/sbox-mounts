@@ -198,6 +198,8 @@ internal sealed partial class HdBatch
 	// Stitch matching boundaries with the surface of the originating face.
 	public void Stitch()
 	{
+		if ( repair.Count==0 && widths.Count==0 ) return;
+		var starts=buffers.ToDictionary(pair=>pair.Key,pair=>pair.Value.Count);
 		foreach ( var (id,faces) in repair ) CloseEdges(id,faces);
 		foreach ( var (material,width) in widths )
 		{
@@ -235,6 +237,7 @@ internal sealed partial class HdBatch
 				}
 			}
 		}
+		CullHiddenPatches(starts);
 	}
 
 	// Some cave ceilings are tessellated panels exactly on the floor

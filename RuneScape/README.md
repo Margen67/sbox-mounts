@@ -56,7 +56,7 @@ Square brackets mark optional arguments. For coordinates, use spaces, commas or 
 | `rs.debug_ids` | `models,npcs` | Show any comma-separated combination of models, NPCs, entities, objects and textures. Case-insensitive. |
 | `rs.debug_ids` | `colors` or `vertex_colors` | Show distinct pre-lighting triangle colors as `#RRGGBBAA` after recoloring. Each debug row starts with `M` and the model ID. |
 | `rs.debug_ids` | `all` or `off` | Show all regular categories and missing interaction warnings, or clear the display. |
-| `rs.debugids_surface` | `wood`, `default` or `off` | Restrict ID labels to faces matching a surface name. Use `default` for faces without an assigned surface and `off` to clear the filter. |
+| `rs.debug_ids_surface` | `wood`, `default` or `off` | Restrict ID labels to faces matching a surface name. Use `default` for faces without an assigned surface and `off` to clear the filter. |
 | `rs.debug_ids_distance` | `1–8192` | Set the label range in s&box units. Default 320. |
 | `rs.friendlyfire` | `true` or `false` | Allow damage to friendly NPCs. Default true. |
 | `rs.interpolate` | `true` or `false` | Smooth animation keys. Texture motion updates immediately. Restart to refresh cached model clips. |
@@ -64,7 +64,7 @@ Square brackets mark optional arguments. For coordinates, use spaces, commas or 
 | `music_volume` | `0–1` | Adjust s&box music volume. |
 | `rs.ambient_volume` | `0–1` | Adjust area sounds. |
 
-To find textures without a surface assignment, run `rs.debug_ids textures` followed by `rs.debugids_surface default`. The filter ignores case and checks each face after color, model and texture overrides. A collision or damage setting alone does not assign a surface.
+To find textures without a surface assignment, run `rs.debug_ids textures` followed by `rs.debug_ids_surface default`. The filter ignores case and checks each face after color, model and texture overrides. A collision or damage setting alone does not assign a surface.
 
 ## Travel
 
@@ -97,23 +97,23 @@ Edit [overrides.rules](Code/Revision530/overrides.rules), run `dotnet run --proj
 
 ```text
 61
-  texture
-    damage
-      type FireDamage
-      amount 5
+	texture
+		damage
+			type FireDamage
+			amount 5
 1570 // Example tree
-  model
-    surface wood
-    solid true
-    textures
-      solid false
-      8
-        surface grass
-    colors
-      #804020
-        solid true
-      #0000
-        damage false
+	model
+		surface wood
+		solid true
+		textures
+			solid false
+			8
+				surface grass
+		colors
+			#804020
+				solid true
+			#0000
+				damage false
 ```
 
 Each top-level ID can contain a global `texture` rule, a `model` rule, or both. Each property inherits independently. The first matching value wins in the following order.
@@ -132,15 +132,15 @@ Use `inherit texture ID` or `inherit model ID` to reuse an existing block. Refer
 
 ```text
 638
-  texture
-    surface water
-    solid false
+	texture
+		surface water
+		solid false
 1667
-  model
-    textures
-      80
-        inherit texture 638
-        solid true
+	model
+		textures
+			80
+				inherit texture 638
+				solid true
 ```
 
 In this example, texture 80 on model 1667 keeps the water surface but forces collision. For whole models, use `inherit model 1565` directly under `model`. Only properties valid at the destination can be inherited.
@@ -149,7 +149,7 @@ Use the lowest matching ID as the shared source. If model 1570 only inherits mod
 
 ### File format
 
-- Indent with two spaces. Use one space between tokens. Omit tabs, blank lines, trailing whitespace and the final newline.
+- Indent with one tab per level. The included [EditorConfig](Code/Revision530/.editorconfig) sets the tab width to two columns. Use one space between tokens. Omit blank lines, trailing whitespace and the final newline.
 - Keep IDs unique and ascending across groups. Use `12 13` or inclusive ranges like `12-15` for shared rules. Merge neighboring groups with identical rules, even across gaps. Write `77 78 80` with one shared block. If 79 has a different rule, keep it between `77 78` and `80`.
 - Write `.5` instead of `0.50`. Use the shortest lossless hex color, such as `#abc`, `#abcd`, `#804020` or `#80402080`.
 - Put one space before an inline `// comment`. Standalone comments follow the preceding line's indentation. Block comments use `/* text */`.
@@ -162,30 +162,30 @@ Use `patchSeams` under **model** with the source model ID. Use `rs.debug_ids mod
 
 ```text
 1089
-  model
-    patchSeams true
+	model
+		patchSeams true
 ```
 
-The builder follows unmatched edges around an opening and fills eligible loops with triangles. Each new triangle takes its material and collision rule from the closest boundary edge. The patch uses boundary colors and projects UVs across the opening. Irregular or incomplete loops can remain open.
+The builder follows unmatched edges around an opening and fills eligible loops with triangles. Each new triangle takes its material and collision rule from the closest boundary edge. The patch uses boundary colors and projects UVs across the opening. The builder tests sightlines from each new triangle toward the outside of the mesh. It drops hidden patches before building collision. Irregular or incomplete loops can remain open.
 
 A block enables the same repair with optional filters. For example, model 5356 only fills openings whose average rim height is at most one unit above the model bottom.
 
 ```text
 5356
-  model
-    patchSeams
-      maxHeight 1
+	model
+		patchSeams
+			maxHeight 1
 ```
 
 ### Close the bottom of a railing
 
 ```text
 36536 // Bridge railing, bottom only
-  model
-    patchSeams
-      boundaries false
-      undersideWidth 25
-      undersideExtension 3
+	model
+		patchSeams
+			boundaries false
+			undersideWidth 25
+			undersideExtension 3
 ```
 
 This disables general filling, selects a narrow bottom strip and extends its outer edge three units to meet the bridge support. The top and sides keep their original faces.
@@ -194,10 +194,10 @@ This disables general filling, selects a narrow bottom strip and extends its out
 
 ```text
 1570 1571
-  model
-    patchSeams
-      boundaries false
-      twoSidedTextures 8
+	model
+		patchSeams
+			boundaries false
+			twoSidedTextures 8
 ```
 
 The trees get reverse-facing triangles only for texture 8. Backface culling stays enabled. For multiple textures, use a space-separated list such as `twoSidedTextures 63 72 390 550`. Every listed texture must exist on every model in the group.
@@ -208,10 +208,10 @@ Use `twoSided true` only when the entire model needs a reverse side. It also cov
 
 ```text
 14821
-  model
-    patchSeams
-      minAbsNormalZ .1
-      undersideWidth 8
+	model
+		patchSeams
+			minAbsNormalZ .1
+			undersideWidth 8
 ```
 
 This skips vertical and nearly vertical openings during general filling and separately looks for narrow underside gaps. **Z is up.** A horizontal opening has an absolute Z normal of 1, a vertical opening has 0, and a slope falls between them. Taking the absolute value treats upward and downward normals alike.

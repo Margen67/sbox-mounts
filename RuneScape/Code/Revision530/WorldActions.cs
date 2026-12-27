@@ -5,7 +5,7 @@ public sealed partial class RegionStream
 	[ConVar("rs.debug_ids_distance",ConVarFlags.Saved,Min=1,Max=8192)]
 	public static float DebugDistance { get; set; } = 320;
 	static string debugSurface = "";
-	[ConVar("rs.debugids_surface", Help="Filter debug IDs by surface. Use default for unassigned faces or off to clear.")]
+	[ConVar("rs.debug_ids_surface", Help="Filter debug IDs by surface. Use default for unassigned faces or off to clear.")]
 	public static string DebugSurface
 	{
 		get => debugSurface;
