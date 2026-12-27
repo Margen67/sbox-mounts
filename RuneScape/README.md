@@ -210,7 +210,8 @@ This adds a reverse face to triangles using texture 8 **or** opaque black. A tri
 
 - `twoSided true` includes all faces, even untextured ones.
 - `twoSided false` clears inherited selections without changing the other seam repairs.
-- A local list replaces the inherited list of the same kind. The other list stays in effect.
+- `textures true` selects every textured face. `colors true` selects every untextured face. An explicit color list can match either kind.
+- `textures false` or `colors false` clears that selector. The other selector stays in effect, even when inherited from `twoSided true`.
 - Use spaces or separate lines for multiple values. Texture IDs must be unique and ascending. Colors use the same pre-lighting RGBA format as collision rules. Each model must have the requested textures and colors.
 
 ### Combine repairs

@@ -101,7 +101,7 @@ sealed class Generator(Cache530 cache)
 
     static IEnumerable<Node> Selectors(Node list)
     {
-        if (list.Value!="" || list.Children.Count==0) throw list.Error($"Expected an indented list under {list.Key}");
+        if (list.Value!="" || list.Children.Count==0) throw list.Error($"Expected true, false or an indented list under {list.Key}");
         foreach (var row in list.Children)
         {
             if (row.Value!="" || row.Children.Count!=0) throw row.Error("Expected a list of values");
@@ -183,11 +183,16 @@ sealed class Generator(Cache530 cache)
         {
             patch.Fields(Limits+" boundaries twoSided");
             var sides = patch.Find("twoSided");
-            if (sides?.Value=="true") Emit("TwoSided",$"({id}, _)","true");
+            bool reverse = sides?.Value=="true";
+            if (reverse) Emit("TwoSided",$"({id}, _)","true");
             else if (sides!=null && sides.Value!="false")
             {
                 sides.Fields("textures colors");
-                if (sides.Find("textures") is {} texturesList)
+                var texturesList = sides.Find("textures");
+                var colorList = sides.Find("colors");
+                reverse = sides.Children.Any(c=>c.Value!="false");
+                if (texturesList?.Value=="true") Emit("TwoSided",$"({id}, >= 0)","true");
+                else if (texturesList!=null && texturesList.Value!="false")
                 {
                     int previous=-1;
                     foreach (var row in Selectors(texturesList))
@@ -199,7 +204,8 @@ sealed class Generator(Cache530 cache)
                         previous=tex;
                     }
                 }
-                if (sides.Find("colors") is {} colorList)
+                if (colorList?.Value=="true") Emit("TwoSided",$"({id}, < 0)","true");
+                else if (colorList!=null && colorList.Value!="false")
                 {
                     var seen=new Dictionary<string,Node>();
                     foreach (var row in Selectors(colorList))
@@ -215,7 +221,7 @@ sealed class Generator(Cache530 cache)
                 if (flag.Scalar()!="false") throw flag.Error("Omit default boundaries true");
                 if (!patch.Children.Any(c=>c.Key is "baseHeight" or "width" or "undersideWidth"))
                 {
-                    if (sides!=null && patch.Children.Count==2) return sides.Value!="false";
+                    if (sides!=null && patch.Children.Count==2) return reverse;
                     throw flag.Error("No enabled seam repair");
                 }
                 args.Add("Boundaries: false");

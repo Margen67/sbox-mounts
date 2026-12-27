@@ -116,3 +116,16 @@ with tempfile.TemporaryDirectory() as tmp:
     replaced = run(sides+tex+color.replace("#000","#281810")+child+tex+"0")
     assert "(1667, 80)" in replaced and "(1667, 8)" not in replaced and "1667" in replaced.split("ReverseColor")[1]
     run(sides+color+"\n1667\n\tmodel\n\t\tinherit model 1570","Model 1667 has no color")
+    select = "\n\t\t\t\t"
+    for kind,pattern,other in [("textures",">= 0","< 0"),("colors","< 0",">= 0")]:
+        on = select+kind+" true"
+        off = select+kind+" false"
+        assert f"(1570, {pattern})" in run(sides+on)
+        assert "=> true" not in run(sides+off)
+        inherited = run(sides+" true"+child+off)
+        assert f"(1667, {other})" in inherited and f"(1667, {pattern})" not in inherited
+        run(sides+select+kind+" yes","true, false")
+    assert "SeamModels() => []" in run(sides+select+"textures false"+select+"colors false")
+    assert "FaceColor(hsl,alpha)" in run(sides+select+"textures true"+color)
+    assert "(1570, 8)" in run(sides+tex+select+"colors true")
+    assert "(1667, 8)" in run(sides+tex+color+child+select+"colors false")
