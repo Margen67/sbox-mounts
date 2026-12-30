@@ -120,6 +120,8 @@ try {
                 math.dist((result["dx"],result["dy"]),point)>0.01 or
                 round(-result["turned"]/90)%4 != (angle+1)%4 or result["labels"]<1):
             raise RuntimeError(f"Door or HUD mismatch: {result}")
+        if editor((here / "PlayerNpc.csx").read_text()) is not True:
+            raise RuntimeError("Player model or two-sided collision check failed")
         weapons = editor((here / "Combat.csx").read_text())
         for item, maximum in zip(weapons,[2,30,28,11,0],strict=True):
             if not isinstance(item,dict) or item["duration"]<=0 or max(item["spell"],item["range"])!=maximum:

@@ -172,7 +172,9 @@ internal sealed partial class HdBatch
 	{
 		var list = buffers[material];
 		int first = list.Count;
-		faceSurfaces[(material,first)] = new(Solid:0);
+		// Hazard triggers already emit both windings in Contact.
+		if ( faceSurfaces.TryGetValue((material,first-3),out var rule) )
+			faceSurfaces[(material,first)] = rule with { Damage = null };
 		for ( int i=1; i<=3; i++ )
 		{
 			var vertex = list[first-i];

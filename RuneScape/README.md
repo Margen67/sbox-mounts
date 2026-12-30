@@ -50,6 +50,7 @@ Square brackets mark optional arguments. For coordinates, use spaces, commas or 
 | `rs.teleport` | `50 50` or `12850` | Go to a region center by coordinates or packed ID. |
 | `rs.teleport` | `3218 3283 [floor]` | Go to a tile. Floors range from 0 to 3 and default to 0. |
 | `rs.setspawn` | `[destination]` or `reset` | Set your respawn point for this session. Omit the destination to save your current position and view. |
+| `rs.pnpc` | NPC ID or `off` | Change your local appearance without changing player physics. Humanoids follow the s&box skeleton. Other creatures use their own idle and walk sequences when available. |
 | `rs.getpos` | — | Print tile, plane, region, local coordinates, player and camera positions, pitch and yaw. |
 | `rs.debug_ids` | `models,npcs` | Show any comma-separated combination of models, NPCs, entities, objects and textures. Case-insensitive. |
 | `rs.debug_ids` | `colors` or `vertex_colors` | Show distinct pre-lighting triangle colors as `#RRGGBBAA` after recoloring. Each debug row starts with `M` and the model ID. |
@@ -203,7 +204,7 @@ This disables general filling, selects a narrow bottom strip and extends its out
 					#000
 ```
 
-This adds a reverse face to triangles using texture 8 **or** opaque black. A triangle matching both gets one reverse face. Backface culling stays enabled. Omit either list to select by texture or color alone.
+This adds a reverse face to triangles using texture 8 **or** opaque black. A triangle matching both gets one reverse face. Both sides follow the same surface and collision rules, including `solid false` and player passability. Backface culling stays enabled. Omit either list to select by texture or color alone.
 
 - `twoSided true` includes all faces, even untextured ones.
 - `twoSided false` clears inherited selections without changing the other seam repairs.
