@@ -100,6 +100,13 @@ try
 }
 catch (Exception e)
 {
-    Console.Error.WriteLine(e.Message);
-    return 1;
+    // MSBuild's terminal logger hides plain stderr when an Exec task fails.
+    var message=e.Message;
+    if (args.FirstOrDefault()=="install")
+    {
+        var location=System.Text.RegularExpressions.Regex.Match(message, @"^.+?\(\d+,\d+\): ");
+        message=location.Success ? message.Insert(location.Length,"error RS0001: Invalid override. ") : $"RuneScape : error RS0002: {message}";
+    }
+    Console.Error.WriteLine(message);
+    return args.FirstOrDefault()=="install" ? 2 : 1;
 }

@@ -11,6 +11,10 @@
   </ItemGroup>
   <Target Name="Install" DependsOnTargets="Build">
     <Exec Command="dotnet &quot;$(TargetPath)&quot; install" WorkingDirectory="$(MSBuildStartupDirectory)"
-          EnvironmentVariables="RS_CACHE_PATH=$(CachePath)" />
+          EnvironmentVariables="RS_CACHE_PATH=$(CachePath)" IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="InstallExitCode" />
+    </Exec>
+    <!-- Exit 2 already emitted an MSBuild error with the original diagnostic. -->
+    <Error Condition="'$(InstallExitCode)' != '0' and '$(InstallExitCode)' != '2'" Text="RuneScape install failed ($(InstallExitCode))." />
   </Target>
 </Project>
