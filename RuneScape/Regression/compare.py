@@ -90,8 +90,8 @@ try {
             for delta in (-1, 0, 1):
                 p = round(pitch*2048/360)
                 a = (round((yaw+180)*2048/360)+delta) % 2048
-                # views.json records feet at the original 46.75 units per tile with a 60-unit eye offset.
-                eye = [round(v*128/46.75) for v in (y, -x, -z-60)]
+                # views.json records feet at 44.2 units per tile with a 60-unit eye offset.
+                eye = [round(v*128/44.2) for v in (y, -x, -z-60)]
                 row = eye + [p, a]
                 cp, sp = math.cos(p*math.pi/1024), math.sin(p*math.pi/1024)
                 ca, sa = math.cos(a*math.pi/1024), math.sin(a*math.pi/1024)
