@@ -213,30 +213,66 @@
 993
 	model
 		solid true
-1071 1089
+1003-1004 1007
+	model
+		patchSeams
+			minHeight 0
+1053 1071 1089 1096
 	model
 		solid true
 		patchSeams true
-1271 1276
+1148 1170 1214
+	model
+		patchSeams
+			minHeight 0
+1271
 	model
 		patchSeams
 			minHeight 1
+			minAbsNormalZ 0
+1276 1402
+	model
+		patchSeams true
+1434
+	model
+		patchSeams
+			twoSided
+				textures
+					134
+1453
+	model
+		patchSeams true
 1491
 	model
 		surface water
-		solid passableToPlayers
+		solid false
 1497
 	model
 		textures
 			17
 				solid false
-1563 1564
+1518
 	model
 		patchSeams
-			boundaries false
+			twoSided
+				textures
+					134
+1562
+	model
+		textures
+			166
+				solid false
+1563
+	model
+		patchSeams
 			twoSided
 				textures
 					29
+1564
+	model
+		inherit model 1563
+		patchSeams
+			boundaries false
 1565 1570 1571
 	model
 		patchSeams
@@ -247,10 +283,11 @@
 1575
 	model
 		patchSeams
+			minHeight 0
 			twoSided
 				textures
 					134
-1579
+1579 1581
 	model
 		solid false
 1593
@@ -273,6 +310,16 @@
 			twoSided
 				textures
 					134
+1619 1620
+	model
+		textures
+			57
+				solid false
+		patchSeams
+			minHeight 0
+			twoSided
+				textures
+					57
 1632
 	model
 		patchSeams
@@ -283,6 +330,9 @@
 1637
 	model
 		inherit model 1565
+1640
+	model
+		solid false
 1641
 	model
 		solid false
@@ -291,6 +341,14 @@
 			twoSided
 				textures
 					166
+1642
+	model
+		solid false
+		patchSeams
+			boundaries false
+			twoSided
+				textures
+					134 // 166 too?
 1643
 	model
 		solid false
@@ -301,7 +359,12 @@
 					57
 1645
 	model
-		inherit model 1641
+		solid false
+		patchSeams
+			boundaries false
+			twoSided
+				textures
+					59 166
 1667 1669
 	model
 		inherit model 1565
@@ -340,24 +403,34 @@
 1917
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 2004 2008 2010 2012 2016 2019 2020
 	model
 		inherit model 1565
-2058 2134 2135
+2058
+	model
+		inherit model 1271
+2116
 	model
 		patchSeams
-			minHeight 1
+			minAbsNormalZ 0
+2134 2135
+	model
+		inherit model 1271
 2255
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 2276
 	model
 		inherit model 1565
 2329 2379
 	model
-		inherit model 1491
+		solid false
+3284
+	model
+		patchSeams
+			minHeight 0
 3944
 	model
 		patchSeams
@@ -365,10 +438,21 @@
 			twoSided
 				textures
 					30
-4645 4646
+4092
 	model
 		patchSeams
-			minHeight 1
+			minHeight 0
+4342
+	model
+		patchSeams
+			minAbsNormalZ 0
+4633
+	model
+		patchSeams
+			minHeight 0
+4645 4646
+	model
+		inherit model 1271
 5356 5358
 	model
 		patchSeams
@@ -383,6 +467,12 @@
 		patchSeams
 			minHeight 1
 			minAbsNormalZ .1
+5489
+	model
+		inherit model 1007
+5514 5515
+	model
+		patchSeams true
 5528 5530
 	model
 		inherit model 3944
@@ -392,11 +482,20 @@
 5972 5973
 	model
 		patchSeams
-			minAbsNormalZ .1
-7700 7906
+			minAbsNormalZ 0
+7373
 	model
 		patchSeams
-			minHeight 1
+			minHeight 0
+7700
+	model
+		inherit model 1271
+7796 7801
+	model
+		solid false
+7906
+	model
+		inherit model 1271
 7978
 	model
 		patchSeams
@@ -434,7 +533,15 @@
 9500
 	model
 		patchSeams
-			maxHeight 1
+			minHeight 0
+9540 9542
+	model
+		solid false
+		patchSeams
+			boundaries false
+			twoSided
+				textures
+					134
 9547
 	model
 		patchSeams
@@ -445,7 +552,7 @@
 11208
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 11546
 	model
 		patchSeams
@@ -454,22 +561,40 @@
 	model
 		patchSeams
 			maxHeight 1
+11551
+	model
+		solid false
+11566
+	model
+		textures
+			17
+				solid false
+11941 11942
+	model
+		solid false
 12372
 	model
 		patchSeams
 			minHeight 3.5
+12460
+	model
+		patchSeams
+			minHeight 0
 12548
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 13215
 	model
-		patchSeams
-			minHeight 1
+		inherit model 1271
 13220
 	model
 		patchSeams
 			minHeightPercent 50
+14204
+	model
+		patchSeams
+			minHeight 0
 14821
 	model
 		patchSeams
@@ -496,7 +621,7 @@
 17922 17924
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 20389
 	model
 		patchSeams
@@ -508,8 +633,7 @@
 		surface water
 23959
 	model
-		patchSeams
-			minHeight 1
+		inherit model 1271
 24520
 	model
 		textures
@@ -519,15 +643,19 @@
 			minHeight 3.5
 24521
 	model
-		inherit model 1491
+		solid false
 24745 24750
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
+24859
+	model
+		colors
+			#497b8b
+				solid false
 25086
 	model
-		patchSeams
-			minHeight 1
+		inherit model 1271
 25105
 	model
 		patchSeams
@@ -535,52 +663,56 @@
 			undersideWidth 12
 25106
 	model
+		patchSeams true
+25157
+	model
 		patchSeams
-			maxHeight 1
+			minHeight 0
 25250 25256
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 25257
 	model
 		patchSeams true
 25268
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 25269
 	model
 		patchSeams true
 25270
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 25271
 	model
 		patchSeams true
 25272
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 25273
 	model
 		patchSeams true
 25274 25275
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 27528
 	model
-		patchSeams
-			minHeight 1
+		inherit model 1271
 27531
 	model
 		patchSeams
 			minHeight 3.5
 27538 27539
 	model
-		patchSeams
-			minHeight 1
+		inherit model 1271
+27544 27545
+	model
+		inherit model 1007
 29005
 	model
 		solid false
@@ -596,10 +728,13 @@
 31122
 	model
 		patchSeams true
+33358
+	model
+		solid true
+		patchSeams true
 34358
 	model
-		patchSeams
-			minHeight 1
+		inherit model 1271
 34821
 	model
 		patchSeams true
@@ -608,16 +743,23 @@
 		solid true
 35475
 	model
-		patchSeams
-			minHeight 1
+		inherit model 1271
 35487
 	model
 		patchSeams
 			maxHeight 1
 35508
 	model
+		inherit model 1271
+35518 35523
+	model
+		solid true
+		patchSeams true
+35548
+	model
 		patchSeams
-			minHeight 1
+			minHeight 0
+			minAbsNormalZ 0
 35878
 	model
 		patchSeams
@@ -625,13 +767,19 @@
 35929 35930
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
+36096
+	model
+		patchSeams
+			minHeight 0
 36240
 	model
 		solid false
-36366
+36356 36366 36374
 	model
 		solid true
+		patchSeams
+			minHeight 0
 36429
 	model
 		patchSeams
@@ -639,7 +787,7 @@
 36431
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36451
 	model
 		patchSeams
@@ -650,16 +798,14 @@
 			minHeight 3.5
 36469
 	model
-		patchSeams
-			minHeight 1
+		inherit model 1271
 36492
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36515
 	model
-		patchSeams
-			minHeight 1
+		inherit model 1271
 36527
 	model
 		solid true
@@ -672,12 +818,9 @@
 36543
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 			baseHeight 18
 			undersideWidth 33
-			twoSided
-				textures
-					63
 36544
 	model
 		inherit model 25105
@@ -710,7 +853,7 @@
 36565
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36569
 	model
 		patchSeams
@@ -718,7 +861,7 @@
 36570
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36588 36590
 	model
 		inherit model 25105
@@ -729,7 +872,7 @@
 36594
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36595
 	model
 		inherit model 25105
@@ -747,7 +890,7 @@
 36598 36600
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36605
 	model
 		patchSeams
@@ -757,7 +900,7 @@
 36607
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36613 36621 36624 36625
 	model
 		inherit model 36596
@@ -767,21 +910,21 @@
 36632 36636
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36637
 	model
 		inherit model 25105
 36644 36647 36650
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36654
 	model
 		inherit model 25105
 36655 36657
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36658
 	model
 		patchSeams
@@ -789,40 +932,30 @@
 36660-36662 36664 36665
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36678
 	model
 		patchSeams
 			maxHeight 1
-36680
+36680 36681
 	model
+	// 36681: inherit model 25105
 		patchSeams
-			minAbsNormalZ .1
-36681
-	model
-		inherit model 25105
-		patchSeams
-			twoSided
-				textures
-					63 390 550
+			minAbsNormalZ 0
 36685
 	model
-		inherit model 25105
+		patchSeams true
 36691 36692
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36693
 	model
-		patchSeams
-			boundaries false
-			twoSided
-				textures
-					63 390 550
+		patchSeams true
 36695 36698
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36699
 	model
 		patchSeams
@@ -832,21 +965,13 @@
 36700 36701 36707
 	model
 		inherit model 25105
-36708
+36708 36709
 	model
 		patchSeams
-			minAbsNormalZ .1
-36709
-	model
-		inherit model 25105
+			minAbsNormalZ 0
 36710
 	model
-		patchSeams
-			minAbsNormalZ .1
-			undersideWidth 12
-			twoSided
-				textures
-					72
+		patchSeams true
 36711
 	model
 		patchSeams
@@ -858,13 +983,11 @@
 36715 // Open church gable
 	model
 		patchSeams
-			twoSided true
-			minAbsNormalZ .1
 			undersideWidth 24
 36716
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36717
 	model
 		inherit model 25105
@@ -874,7 +997,7 @@
 36724
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36728 36731
 	model
 		patchSeams
@@ -885,18 +1008,18 @@
 			twoSided
 				textures
 					63 72 390 550
-			minAbsNormalZ .1
+			minAbsNormalZ 0 // .1
 36735
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36737 36738
 	model
 		inherit model 25105
 36740
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36741
 	model
 		inherit model 25105
@@ -906,7 +1029,7 @@
 36759
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36760
 	model
 		patchSeams
@@ -915,7 +1038,7 @@
 36761
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36762
 	model
 		patchSeams true
@@ -928,7 +1051,7 @@
 36767
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36768
 	model
 		solid passableToPlayers
@@ -950,19 +1073,18 @@
 36774 36776 36777
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36778
 	model
 		patchSeams
 			undersideWidth 12
 36780
 	model
-		patchSeams
-			minHeight 1
+		inherit model 1271
 36781 36782
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36784
 	model
 		patchSeams
@@ -970,22 +1092,24 @@
 			undersideWidth 44
 36785
 	model
-		patchSeams
-			minHeight 1
+		inherit model 1271
 36788 36790 36794 36796 36797 36799
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 36874
 	model
-		inherit model 1491
+		solid false
 38150
 	model
 		patchSeams
-			minAbsNormalZ .1
+			minAbsNormalZ 0
 38583
 	model
 		inherit model 1565
 40699
 	model
 		inherit model 1563
+43564
+	model
+		solid true
