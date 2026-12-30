@@ -8,31 +8,29 @@ Explore 2009Scape maps, browse models and textures, and spawn NPCs and weapons f
 
 Use the **.NET 11 SDK** and run the commands below from the `RuneScape` directory. Keep the original cache and server data outside the checkout.
 
-### Connect the data once
-
-On Windows, the helper creates directory junctions under `mounts/RuneScape/Assets/2009scape` in your s&box installation.
-
-```powershell
-.\Connect-Cache.ps1 -Sbox "${env:ProgramFiles(x86)}\Steam\steamapps\common\sbox"
-```
-
-| Directory | Default source | Helper option |
-| --- | --- | --- |
-| `cache` | `%USERPROFILE%/2009scape/cache/runescape` | `-Cache` |
-| `configs` | `Server/data/configs` in the adjacent 2009scape checkout | `-Configs` |
-| `music` | Optional `Server/data/cache` for missing songs and instruments | `-MusicCache` |
-
-The mount reads these files without modifying them. **Unlink the junctions before cleaning the installation** to protect the original data.
-
-### Build and install
-
 Close s&box and its editor, then run
 
 ```sh
-dotnet run --project Tools -- --install
+dotnet build Tools -t:Install
 ```
 
-For a custom Steam library, set `FACEPUNCH_ENGINE` or append `--engine "path/to/sbox"`. On Linux, create directory symlinks matching the table above. The build needs ProjectBuild and ShaderCompiler or their runnable managed DLLs in `bin/managed`. Only Windows has been tested.
+The installer creates missing Windows junctions or Linux directory symlinks under `mounts/RuneScape/Assets/2009scape`. It reuses valid directories and never replaces existing data or links.
+
+| Client | Default cache directory |
+| --- | --- |
+| Windows | `%USERPROFILE%/2009scape/cache/runescape` or `%APPDATA%/2009scape/cache/runescape` |
+| Linux | `$XDG_DATA_HOME/2009scape/cache/runescape` (defaults to `~/.local/share/2009scape/cache/runescape`) |
+| Linux Flatpak | `~/.var/app/org._2009scape.Launcher/data/2009scape/cache/runescape` |
+
+To specify a different cache, point `CachePath` at the directory containing `main_file_cache.dat2`.
+
+```sh
+dotnet build Tools -t:Install -p:CachePath="/path/to/cache/runescape"
+```
+
+The installer looks for `configs` in `Server/data/configs` in the adjacent `2009scape` checkout. It links `Server/data/cache` as `music` if that directory contains `main_file_cache.idx14`. To switch sources, unlink the corresponding link first. Leave the source files intact.
+
+Set `FACEPUNCH_ENGINE` for a custom Steam library. The build needs ProjectBuild and ShaderCompiler or their runnable managed DLLs in `bin/managed`.
 
 Restart s&box, enable **2009Scape**, then select a destination or run this in the Sandbox console.
 

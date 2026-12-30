@@ -9,4 +9,8 @@
   <ItemGroup>
     <Compile Include="../Code/Revision530/Cache.cs;../Code/BZip2Decoder.cs;../Code/Revision530/Catalog.cs;../Code/Revision530/Palette.cs;../Code/Revision530/ModelData.cs" />
   </ItemGroup>
+  <Target Name="Install" DependsOnTargets="Build">
+    <Exec Command="dotnet &quot;$(TargetPath)&quot; install" WorkingDirectory="$(MSBuildStartupDirectory)"
+          EnvironmentVariables="RS_CACHE_PATH=$(CachePath)" />
+  </Target>
 </Project>

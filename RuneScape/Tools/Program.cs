@@ -6,7 +6,7 @@ try
     for (int i=0;i<args.Length;i++)
     {
         if (i==0 && args[i] is "check" or "inspect") continue;
-        if (args[i]=="--install") continue;
+        if (i==0 && args[i]=="install") continue;
         if (args[i] is "--cache" or "--engine" or "--rules" or "--output" or "--model" or "--texture")
         {
             if (++i>=args.Length || args[i].StartsWith("--")) throw new ArgumentException($"Missing value for {args[i-1]}");
@@ -22,7 +22,20 @@ try
         : OperatingSystem.IsMacOS() ? Path.Combine(home,"Library/Application Support/Steam") : Path.Combine(home,".local/share/Steam");
     var engine=Path.GetFullPath(Option("--engine") ?? Environment.GetEnvironmentVariable("FACEPUNCH_ENGINE") ?? Path.Combine(steam,"steamapps/common/sbox"));
     var mount=Path.Combine(engine,"mounts/RuneScape");
-    var cache=Path.GetFullPath(Option("--cache") ?? Path.Combine(mount,"Assets/2009scape/cache"));
+    var install=args.FirstOrDefault()=="install";
+    var folder=Path.Combine(mount,"Assets/2009scape");
+    var installed=Path.Combine(folder,"cache");
+    var custom=Option("--cache") ?? Environment.GetEnvironmentVariable("RS_CACHE_PATH");
+    if (string.IsNullOrWhiteSpace(custom)) custom=null;
+    var linkData=OperatingSystem.IsWindows() || OperatingSystem.IsLinux();
+    var cache=Path.GetFullPath(custom ?? (linkData && !Directory.Exists(installed)
+        ? InstallData.DefaultCache(home) : installed));
+    var data=new InstallData();
+    if (install && linkData)
+    {
+        if (!Directory.Exists(Path.Combine(engine,"bin/managed"))) throw new DirectoryNotFoundException($"Invalid s&box installation: {engine}");
+        cache=data.Prepare(folder,root,cache,custom!=null);
+    }
     var build=Path.Combine(root,"build");
     if (args.FirstOrDefault()=="inspect")
     {
@@ -77,8 +90,9 @@ try
     Run("ShaderCompiler","-slang","-assets",Path.Combine(output,"Assets"));
     foreach (var path in files)
         if (!File.Exists(Path.Combine(output,path+"_c"))) throw new FileNotFoundException(path+"_c");
-    if (args.Contains("--install"))
+    if (install)
     {
+        data.Connect();
         Copy(dll,Path.Combine(mount,Path.GetFileName(dll)));
         foreach (var path in files.SelectMany(p=>new[]{p,p+"_c"})) Copy(Path.Combine(output,path),Path.Combine(mount,path));
     }
