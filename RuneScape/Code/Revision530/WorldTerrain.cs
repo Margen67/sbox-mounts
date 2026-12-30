@@ -20,8 +20,8 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 		[64,128,0,128,0,0,64,0],Overlay[8],Overlay[7],Overlay[10],Overlay[9],[0,0,128,0,96,32,32,32]
 	];
 
-	public static float Unit => RuneNpc.Size*42.5f/128;
-	public static float TileSize => 128*Unit;
+	public const float Unit = TileSize / 128;
+	public const float TileSize = RuneNpc.Size * 42.5f;
 	public static Vector3 Origin( int x,int y ) => new Vector3( 3232-y*64,x*64-3232,0 )*TileSize;
 	public static Vector3 Local( float x,float y,float height ) => new Vector3( -y*128,x*128,height )*Unit;
 

@@ -32,7 +32,7 @@ cam.WorldPosition=pos+new Vector3(-96,0,80);
 cam.WorldRotation=Rotation.From(new Angles(30,0,0));pc.WorldPosition=pos+Vector3.Up*3;
 var e=new Component.IPressable.Event(pc,null);
 var use=door.GetComponent<Component.IPressable>();var ok=use.Press(e);
-var delta=(door.WorldPosition-pos)/46.75f;
+var delta=(door.WorldPosition-pos)/44.2f;
 var dist=pos.Distance(door.WorldPosition);
 var turned=door.WorldRotation.Angles().yaw;
 use.Press(e);

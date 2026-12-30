@@ -90,7 +90,7 @@ try {
             for delta in (-1, 0, 1):
                 p = round(pitch*2048/360)
                 a = (round((yaw+180)*2048/360)+delta) % 2048
-                # rs.getpos reports feet. Use the same 60-unit eye offset in both transforms.
+                # views.json records feet at the original 46.75 units per tile with a 60-unit eye offset.
                 eye = [round(v*128/46.75) for v in (y, -x, -z-60)]
                 row = eye + [p, a]
                 cp, sp = math.cos(p*math.pi/1024), math.sin(p*math.pi/1024)
@@ -134,7 +134,7 @@ try {
                     continue
                 x, y, z, pitch, yaw = row[:5]
                 code = (here / "Capture.csx").read_text()
-                code = code.replace("POSITION", f"new Vector3({-y},{x},{-z})*(46.75f/128)")
+                code = code.replace("POSITION", f"new Vector3({-y},{x},{-z})*(44.2f/128)")
                 code = code.replace("PITCH", f"{pitch}*360f/2048").replace("YAW", f"{yaw}*360f/2048-180")
                 code = code.replace("DIRECTORY", directory.as_posix()).replace("INDEX",str(index))
                 if not editor(code):

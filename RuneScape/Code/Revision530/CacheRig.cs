@@ -29,7 +29,7 @@ internal sealed partial class CacheRig( Cache530 cache, NpcDefinition npc, Catal
 
 	Vector3 World( double[] p )
 	{
-		double scale = 0.34 * 125 / 128 * RuneNpc.Size;
+		double scale = WorldTerrain.Unit;
 		return new Vector3( (float)(-p[2] * scale), (float)(p[0] * scale), (float)(-p[1] * scale) ) * (npc == null ? Vector3.One : 1f / 128 * new Vector3( npc.Width, npc.Width, npc.Height ));
 	}
 
@@ -55,7 +55,7 @@ internal sealed partial class CacheRig( Cache530 cache, NpcDefinition npc, Catal
 				var scale = entry.Scale;
 				if ( entry.Mirror ) scale.x = -scale.x;
 				for ( int i = 0; i < Positions.Count; i++ )
-					Positions[i] = Positions[i] * scale + entry.Offset * (0.34f * 125 / 128 * RuneNpc.Size);
+					Positions[i] = Positions[i] * scale + entry.Offset * WorldTerrain.Unit;
 				if ( entry.Mirror )
 				{
 					for ( int i = 0; i < Faces.Count; i++ )

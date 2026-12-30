@@ -9,7 +9,7 @@ try
     var data=new int[][] { POINTS };
     foreach (var row in data)
     {
-        Vector3 Point(int i) => new Vector3(-row[i+1],row[i],-row[i+2])*(46.75f/128);
+        Vector3 Point(int i) => new Vector3(-row[i+1],row[i],-row[i+2])*(44.2f/128);
         cam.WorldPosition=Point(0);
         cam.WorldRotation=Rotation.From(new Angles(row[3]*360f/2048,row[4]*360f/2048-180,0));
         for(int i=5;i<row.Length;i+=3)

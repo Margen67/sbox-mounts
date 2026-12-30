@@ -60,7 +60,6 @@ Square brackets mark optional arguments. For coordinates, use spaces, commas or 
 | `rs.debug_ids_distance` | `1–8192` | Set the label range in s&box units. Default 320. |
 | `rs.friendlyfire` | `true` or `false` | Allow damage to friendly NPCs. Default true. |
 | `rs.interpolate` | `true` or `false` | Smooth animation keys. Texture motion updates immediately. Restart to refresh cached model clips. |
-| `rs.scale` | `0.1–5` | Set the model and terrain scale. Default 1.1. Restart after changing it. |
 | `music_volume` | `0–1` | Adjust s&box music volume. |
 | `rs.ambient_volume` | `0–1` | Adjust area sounds. |
 

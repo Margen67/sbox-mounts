@@ -8,7 +8,7 @@ From RuneScape run the following in PowerShell, substituting local paths.
 python Regression/compare.py C:/src/rt4 C:/src/2009scape/Server/data/cache --jdk C:/jdk21
 ```
 
-For the engine tests, launch a separate editor project with the latest installed mount, a fresh model cache, default rs.scale 1.1, and no other tests running. These checks disable interpolation and debug IDs in that editor. Pass the project directory, not the project file.
+For the engine tests, launch a separate editor project with the latest installed mount, a fresh model cache, and no other tests running. These checks disable interpolation and debug IDs in that editor. Pass the project directory, not the project file.
 
 ```powershell
 python Regression/compare.py C:/src/rt4 C:/src/2009scape/Server/data/cache --jdk C:/jdk21 --project C:/test/InstCheck --cli C:/sbox/bin/managed/sbox-cli.exe --quiet --capture C:/temp/rs-views

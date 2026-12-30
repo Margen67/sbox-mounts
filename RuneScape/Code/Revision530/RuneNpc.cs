@@ -5,8 +5,7 @@ namespace RuneScape;
 
 public sealed partial class RuneNpc : BaseNpc, Component.IPressable
 {
-	[ConVar( "rs.scale", ConVarFlags.Saved, Min = 0.1f, Max = 5f, Help = "Scale for newly loaded 2009Scape meshes. Restart to refresh cached models." )]
-	public static float Size { get; set; } = 1.1f;
+	internal const float Size = 1.04f;
 	[Property] public Rigidbody Mover { get; set; }
 	[Property] public float AttackInterval { get; set; }
 	[Property] public int MaxHit { get; set; }
