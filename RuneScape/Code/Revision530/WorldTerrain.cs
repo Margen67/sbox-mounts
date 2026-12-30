@@ -271,7 +271,7 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 				// A neighboring blendable overlay can cover a shared edge even if
 				// this tile has no overlay. Collect actual transformed corners.
 				Dictionary<int,int> adjacent = null;
-				if ( blend && !pass && p >= 0 && !water )
+				if ( !pass && p >= 0 && !water && (blend || tile.Shape==0 || tile.Underlay!=0) )
 				{
 					for ( int i = -1; i <= 1; i++ )
 					for ( int j = -1; j <= 1; j++ )
@@ -280,6 +280,10 @@ internal sealed class WorldTerrain( RuneScapeMount mount, Dictionary<(int,int),R
 						if ( other.Overlay==tile.Overlay ) continue;
 						if ( !mount.Floors.Over.TryGetValue(other.Overlay,out var layer2) || !layer2.Blend ||
 							layer2.Rgb == 0xff00ff || mount.Floors.Effects.GetValueOrDefault(layer2.Texture)==4 ) continue;
+						// Full overlays share an edge. Only the later RT4 material
+						// should feather across it, otherwise the two gradients swap sides.
+						if ( !blend && top.Blend && (layer2.Priority,layer2.WaterColor,Key(layer2))
+							.CompareTo((top.Priority,top.WaterColor,Key(top)))<=0 ) continue;
 						var outline = Underlay[other.Shape];
 						int mask = 0;
 						for ( int t = 0; t < outline.Length; t+=2 )

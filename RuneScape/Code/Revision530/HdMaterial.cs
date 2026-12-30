@@ -27,13 +27,13 @@ internal sealed class HdMaterial( Cache530 cache, Floors floors )
 	}
 	readonly Dictionary<int,(Texture Color,Vector2 Scroll)> images = new();
 	readonly Dictionary<int,Material> materials = new();
-	public enum Mode { Solid, Cutout, Blend, Overlay, Water, Ceiling, Animated, Terrain, Fade, Waterfall }
+	public enum Mode { Solid, Cutout, Blend, Overlay, Water, Ceiling, Animated, Terrain, Waterfall }
 	public static int TextureId(int key) => key<BlendBase ? key : key%BlendBase-1;
 	public Mode RenderMode(int key)
 	{
 		int id = TextureId(key);
 		if ( floors.Effects.GetValueOrDefault(id)==4 ) return Mode.Water;
-		if ( key>=FadeBase ) return Mode.Fade;
+		if ( key>=FadeBase ) return Mode.Overlay;
 		if ( floors.Effects.GetValueOrDefault(id)==5 ) return Mode.Waterfall;
 		if ( key>=AnimatedBase ) return Mode.Animated;
 		if ( key>=CeilingBase ) return Mode.Ceiling;
@@ -53,10 +53,13 @@ internal sealed class HdMaterial( Cache530 cache, Floors floors )
 		// Keep the terrain passes behind coplanar scenery even when pitched vertically.
 		if ( mode == Mode.Ceiling ) mat.Set("g_flLayer",-5f);
 		if ( mode == Mode.Terrain ) mat.Set("g_flLayer",-4f);
-		if ( mode == Mode.Fade ) mat.Set("g_flLayer",-3f);
-		if ( mode == Mode.Overlay ) mat.Set("g_flLayer",-2f);
+		if ( mode == Mode.Overlay )
+		{
+			mat.Set("g_flLayer",-2f);
+			mat.SetFeature("F_GROUND_BLEND",1);
+		}
 		if ( mode == Mode.Cutout ) mat.SetFeature("F_ALPHA_TEST",1);
-		if ( mode is Mode.Blend or Mode.Overlay or Mode.Water or Mode.Fade or Mode.Waterfall ) mat.SetFeature("F_TRANSLUCENT",1);
+		if ( mode is Mode.Blend or Mode.Overlay or Mode.Water or Mode.Waterfall ) mat.SetFeature("F_TRANSLUCENT",1);
 		if ( mode == Mode.Blend ) mat.Set("g_flLayer",1f);
 		if ( mode==Mode.Waterfall )
 		{
@@ -103,6 +106,7 @@ internal sealed class HdMaterial( Cache530 cache, Floors floors )
 
 internal struct HdVertex
 {
+	public byte DepthOrder;
 	[VertexLayout.Position] public Vector3 Position;
 	[VertexLayout.Normal] public Vector3 Normal;
 	[VertexLayout.TexCoord(0)] public Vector2 UV;
@@ -133,7 +137,7 @@ internal struct WorldVertex
 	[VertexLayout.Normal] public Vector3 Normal;
 	[VertexLayout.TexCoord(0)] public Vector2 UV;
 	[VertexLayout.TexCoord(4)] public Color32 Packed;
-	[VertexLayout.TexCoord(5)] public Vector3 Image;
+	[VertexLayout.TexCoord(5)] public Vector4 Image;
 }
 
 internal struct RigVertex
@@ -142,7 +146,7 @@ internal struct RigVertex
 	[VertexLayout.Normal] public Vector3 Normal;
 	[VertexLayout.TexCoord(0)] public Vector2 UV;
 	[VertexLayout.TexCoord(4)] public Color32 Packed;
-	[VertexLayout.TexCoord(5)] public Vector3 Image;
+	[VertexLayout.TexCoord(5)] public Vector4 Image;
 	[VertexLayout.BlendIndices] public Color32 Bones;
 	[VertexLayout.BlendWeight] public Color32 Weights;
 }
@@ -258,7 +262,7 @@ internal sealed partial class HdBatch
 		return true;
 	}
 
-	public void Place( HdBatch part, Vector3 origin, Rotation rotation, bool solid, bool mirror, Func<Vector3,float> contour, byte surface = 0, bool covered = false,bool ceiling = false )
+	public void Place( HdBatch part, Vector3 origin, Rotation rotation, bool solid, bool mirror, Func<Vector3,float> contour, byte surface = 0, bool covered = false,bool ceiling = false,int plane = -1 )
 	{
 		foreach ( var (texture,triangles) in part.buffers )
 		{
@@ -272,6 +276,14 @@ internal sealed partial class HdBatch
 				if ( mirror ) { v.Position.x *= -1; v.Normal.x *= -1; }
 				v.Position = origin + rotation*v.Position;
 				if ( contour != null ) v.Position.z += contour(v.Position);
+				// Stacked walls overlap at story boundaries. Within a story,
+				// painted trim and textures take precedence over black backing.
+				if ( plane>=0 && !ceiling && texture<HdMaterial.BlendBase )
+				{
+					var color = v.Packed;
+					int detail = texture>=0 ? 2 : (color.r|color.g|color.b)==0 ? 0 : 1;
+					v.DepthOrder = (byte)(plane*3+detail);
+				}
 				v.Normal = rotation*v.Normal;
 				list.Add(v);
 				if ( i%3 == 2 )
@@ -342,7 +354,9 @@ internal sealed partial class HdBatch
 	// Only called on completed static batches, before publishing to the scene.
 	public void PrepareBuffers(HdMaterial materials,bool skinned=false)
 	{
-		foreach ( var group in buffers.Where(pair=>pair.Value.Count>0).OrderBy(pair=>pair.Key)
+		foreach ( var group in buffers.Where(pair=>pair.Value.Count>0)
+			// Composite underlays before edge fans in the same transparent draw.
+			.OrderBy(pair=>pair.Key>=HdMaterial.FadeBase ? pair.Key-HdMaterial.FadeBase : pair.Key)
 			.GroupBy(pair=>materials.RenderMode(pair.Key)) )
 		{
 			var point = group.First().Value[0].Position;
@@ -362,7 +376,7 @@ internal sealed partial class HdBatch
 					{
 						var other = list[j];
 						if ( other.Position.Equals(v.Position) && other.Normal.Equals(v.Normal) &&
-							other.UV.Equals(v.UV) && other.Packed.Equals(v.Packed) &&
+							other.DepthOrder==v.DepthOrder && other.UV.Equals(v.UV) && other.Packed.Equals(v.Packed) &&
 							other.Bones.Equals(v.Bones) && other.Weights.Equals(v.Weights) )
 						{ match = j; break; }
 					}
@@ -387,7 +401,7 @@ internal sealed partial class HdBatch
 					var v = list[i-start];
 					if ( skinned ) draw.Rig[i] = new RigVertex { Position=v.Position,Normal=v.Normal,
 						UV=v.UV,Packed=v.Packed,Bones=v.Bones,Weights=v.Weights };
-					else draw.World[i] = new WorldVertex { Position=v.Position,Normal=v.Normal,UV=v.UV,Packed=v.Packed };
+					else draw.World[i] = new WorldVertex { Position=v.Position,Normal=v.Normal,UV=v.UV,Packed=v.Packed,Image=new Vector4(0,0,0,v.DepthOrder) };
 				}
 				list.Clear();
 				list.TrimExcess();
@@ -405,9 +419,9 @@ internal sealed partial class HdBatch
 			{
 				var image = materials.Image(id);
 				if ( draw.World != null )
-					for ( int i=start; i<end; i++ ) draw.World[i].Image = image;
+					for ( int i=start; i<end; i++ ) draw.World[i].Image = new Vector4(image,draw.World[i].Image.w);
 				else
-					for ( int i=start; i<end; i++ ) draw.Rig[i].Image = image;
+					for ( int i=start; i<end; i++ ) draw.Rig[i].Image = new Vector4(image,0);
 			}
 			var mesh = new Mesh(draw.Mode == HdMaterial.Mode.Animated ? OpacityMaterial : materials.Get(draw.Mode)) { Bounds = bounds ?? draw.Bounds };
 			if ( draw.World != null ) mesh.CreateVertexBuffer(draw.World.Length,draw.World);

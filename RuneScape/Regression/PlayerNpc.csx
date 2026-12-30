@@ -12,7 +12,7 @@ try{
 		var rule=Activator.CreateInstance(asm.GetType("RuneScape.SurfaceRules+Rule"),(byte)1,solid,null);
 		t.GetMethod("Mark").Invoke(part,new object[]{3,0,1,rule});
 		t.GetMethod("ReverseFace").Invoke(part,new object[]{3});
-		t.GetMethod("Place").Invoke(batch,new object[]{part,Vector3.Zero,Rotation.Identity,true,false,null,(byte)0,false,false});
+		t.GetMethod("Place").Invoke(batch,new object[]{part,Vector3.Zero,Rotation.Identity,true,false,null,(byte)0,false,false,0});
 		if(solid==2)batch=t.GetField("passable",(System.Reflection.BindingFlags)36).GetValue(batch);
 		var pts=(List<Vector3>)t.GetField("Points").GetValue(batch);
 		if(pts.Count!=(solid==0?0:6))throw new Exception($"Collision vertex count for solid {solid}: {pts.Count}");

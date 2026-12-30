@@ -8,6 +8,8 @@ cam.WorldPosition=POSITION;
 cam.FieldOfView=73.7398f;
 cam.ZNear=50*44.2f/128;
 for(int n=0;n<300;n++){scene.GameTick(1f/60);if(n%3==0)await Task.Delay(40);}
+// Hold the same pose across yaw samples so animated meshes cannot mimic depth conflicts.
+foreach(var renderer in scene.GetAllComponents<SkinnedModelRenderer>()) renderer.PlaybackRate=0;
 using var bitmap=new Bitmap(768,576);
 for(int j=-1;j<=1;j++){
 cam.WorldRotation=Rotation.From(new Angles(PITCH,YAW+j*360f/2048,0));

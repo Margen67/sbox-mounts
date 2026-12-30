@@ -26,7 +26,12 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 				for ( int v=0; v<rig.Positions.Count; v++ )
 					rig.Positions[v] -= Vector3.Up*bottom;
 		}
-		var model = Model.Builder.WithName( Path );
+		return Build(Host,Path,rig,id,npc);
+	}
+
+	internal static Model Build(RuneScapeMount mount,string path,CacheRig rig,int id,NpcDefinition npc=null,bool placed=false)
+	{
+		var model = Model.Builder.WithName( path );
 		var bounds = BBox.FromPoints( rig.Positions );
 		// Bounds in inches, with a bulk density allowing for empty space.
 		var size = bounds.Size;
@@ -34,9 +39,9 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 		model.WithMass(mass);
 		if ( rig.Clips == null )
 		{
-			var batch = MakeMesh(rig,Host.Floors);
+			var batch = MakeMesh(rig,mount.Floors);
 			batch.Physics(model);
-			batch.Build(model,Host.Materials,bounds);
+			batch.Build(model,mount.Materials,bounds);
 			return model.Create();
 		}
 
@@ -149,9 +154,9 @@ internal sealed class CacheModel( int id, NpcDefinition npc = null, CatalogEntry
 				Log.Warning( $"Model {id}, sequence {sequence}: {e.Message}" );
 			}
 		}
-		var animated = MakeMesh(rig,Host.Floors);
-		if ( !actor ) animated.Physics(model);
-		animated.Build(model,Host.Materials,animationBounds,skinned:true);
+		var animated = MakeMesh(rig,mount.Floors);
+		if ( !actor && !placed ) animated.Physics(model);
+		animated.Build(model,mount.Materials,animationBounds,skinned:true);
 		return model.Create();
 	}
 

@@ -337,7 +337,7 @@ public sealed partial class RegionStream : Component, Component.ExecuteInEditor,
 		public readonly HdBatch Ground = new(), Liquid = new(), Scenery = new(), Decor = new();
 		public readonly List<(Vector3 Position,CatalogEntry Entry,int[] Models,(int X,int Y,int Plane) Tile)> Labels = new();
 		public readonly List<(CatalogEntry Entry,Vector3 Origin)> Sounds = new();
-		public readonly List<(CatalogEntry Entry,Vector3 Origin,Rotation Rotation,HdBatch Mesh,(int X,int Y,int Plane) Tile,int Angle,int Shape)> Dynamic = new();
+		public readonly List<(CatalogEntry Entry,Vector3 Origin,Rotation Rotation,HdBatch Mesh,(int X,int Y,int Plane) Tile,int Angle,int Shape,CacheRig Contoured)> Dynamic = new();
 	}
 
 	IEnumerator<int> integration;
@@ -520,15 +520,33 @@ public sealed partial class RegionStream : Component, Component.ExecuteInEditor,
 				if ( (animate || interact) && !mirror )
 				{
 					var local = new HdBatch();
-					local.Place(mesh,Vector3.Zero,Rotation.Identity,solid || interact,false,null,mount.Doors.GetValueOrDefault(obj.Id).Metal ? (byte)2 : SurfaceFor(obj));
-					result.Dynamic.Add((obj,placed,rot,local,tile,angle,loc.Shape));
+					// Contour in world tile coordinates, but keep the mesh local for the
+					// renderer and collider. Flat placements still share the cached model.
+					bool changed = false;
+					float LocalContour(Vector3 point)
+					{
+						float dz = Contour(placed+rot*point);
+						changed |= Math.Abs(dz)>0.0001f;
+						return dz;
+					}
+					local.Place(mesh,Vector3.Zero,Rotation.Identity,solid || interact,false,
+						obj.Contour && obj.ContourType!=3 ? LocalContour : null,mount.Doors.GetValueOrDefault(obj.Id).Metal ? (byte)2 : SurfaceFor(obj));
+					CacheRig bent = null;
+					if ( animate && changed )
+					{
+						bent = new CacheRig(reader,null,model<0 ? obj : obj.Variant(model));
+						bent.Read(0);
+						for ( int k=0; k<bent.Positions.Count; k++ )
+							bent.Positions[k] += Vector3.Up*LocalContour(bent.Positions[k]);
+					}
+					result.Dynamic.Add((obj,placed,rot,local,tile,angle,loc.Shape,bent));
 				}
 				else
 				{
 					var batch = obj.Shadow ? scenery : decor;
 					bool panel = mesh.CeilingPanel(out float height);
 					bool covered = panel && loc.Plane<3 && terrain.HasFloor(loc.X,loc.Y,loc.Plane+1,placed.z+height,obj.Contour);
-					batch.Place(mesh,placed,rot,solid,mirror,obj.Contour && obj.ContourType!=3 ? Contour : null,SurfaceFor(obj),covered:covered,ceiling:panel);
+					batch.Place(mesh,placed,rot,solid,mirror,obj.Contour && obj.ContourType!=3 ? Contour : null,SurfaceFor(obj),covered:covered,ceiling:panel,plane:wall || shape is >=12 and <=21 ? loc.Plane : -1);
 					batch.RecordPlacement(result.Labels.Count-1);
 				}
 			}
@@ -574,7 +592,7 @@ public sealed partial class RegionStream : Component, Component.ExecuteInEditor,
 			sound.AddComponent<AreaSound>().Source = obj;
 		}
 		int count = 0;
-		foreach ( var (obj,origin,rotation,mesh,tile,angle,shape) in data.Dynamic )
+		foreach ( var (obj,origin,rotation,mesh,tile,angle,shape,bent) in data.Dynamic )
 		{
 			if ( ++count % 8 == 0 ) yield return 0;
 			var go = new GameObject(root,true,obj.Title);
@@ -582,7 +600,8 @@ public sealed partial class RegionStream : Component, Component.ExecuteInEditor,
 			go.LocalRotation = rotation;
 			bool animated = obj.Animation is >= 0 and < 65535 && obj.Models.Length > 0;
 			string path = $"mount://2009scape/{obj.PlacedModel(shape is >=5 and <=8 ? 4 : shape == 11 ? 10 : shape)}";
-			var model = animated && mount.GetByPath(path) != null ? Model.Load(path) : null;
+			var model = bent!=null ? CacheModel.Build(mount,path,bent,obj.Id,placed:true) :
+				animated && mount.GetByPath(path) != null ? Model.Load(path) : null;
 			if ( model.IsValid() && !model.IsError )
 			{
 				var renderer = go.AddComponent<SkinnedModelRenderer>();

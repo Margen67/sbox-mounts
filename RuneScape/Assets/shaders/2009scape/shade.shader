@@ -3,6 +3,7 @@
 #include "sbox/common_features.slangh"
 Feature( F_ALPHA_TEST, 0..1, "Cutout" );
 Feature( F_TRANSLUCENT, 0..1, "Translucent" );
+Feature( F_GROUND_BLEND, 0..1, "Terrain blend" );
 Feature( F_WATERFALL, 0..1, "Waterfall" );
 Feature( F_ANIMATED_ALPHA, 0..1, "Animated opacity" );
 Feature( F_WATER_SURFACE, 0..1, "Water" );
@@ -15,7 +16,7 @@ StaticCombo( S_RENDER_BACKFACES, F_RENDER_BACKFACES, Sys( ALL ) );
 struct VertexInput
 {
 	#include "sbox/common_vertex_input.slangh"
-	float3 vImage : TEXCOORD5 < Semantic( None ); >;
+	float4 vImage : TEXCOORD5 < Semantic( None ); >;
 	float4 vSurface : TEXCOORD4 < Semantic( None ); >;
 };
 struct PixelInput
@@ -31,9 +32,9 @@ float g_flLayer < Default( 0 ); >;
 {
 	PixelInput i = ProcessVertex( v );
 	i.vSurface = float4(pow(saturate(v.vSurface.rgb),2.2),v.vSurface.a);
-	i.vImage = v.vImage;
+	i.vImage = v.vImage.xyz;
 	i = FinalizeVertex( i );
-	i.vPositionPs.z += g_flLayer * 0.000001 * i.vPositionPs.w;
+	i.vPositionPs.z += (g_flLayer + v.vImage.w) * 0.000002 * i.vPositionPs.w;
 	return i;
 }
 #endif
@@ -41,6 +42,7 @@ float g_flLayer < Default( 0 ); >;
 StaticCombo( S_ALPHA_TEST, F_ALPHA_TEST, Sys( ALL ) );
 StaticCombo( S_WATER_SURFACE, F_WATER_SURFACE, Sys( ALL ) );
 StaticCombo( S_TRANSLUCENT, F_TRANSLUCENT, Sys( ALL ) );
+StaticCombo( S_GROUND_BLEND, F_GROUND_BLEND, Sys( ALL ) );
 StaticCombo( S_WATERFALL, F_WATERFALL, Sys( ALL ) );
 StaticCombo( S_ANIMATED_ALPHA, F_ANIMATED_ALPHA, Sys( ALL ) );
 #include "sbox/pixel.slangh"
@@ -59,7 +61,11 @@ SamplerState g_sRSWrap < Filter( ANISOTROPIC ); MaxAniso( 16 ); AddressU( WRAP )
 RenderState( BlendEnable, true );
 RenderState( SrcBlend, SRC_ALPHA );
 RenderState( DstBlend, INV_SRC_ALPHA );
+#if S_GROUND_BLEND
+RenderState( DepthWriteEnable, false );
+#else
 RenderState( DepthWriteEnable, true );
+#endif
 #endif
 #if S_WATER_SURFACE || S_WATERFALL
 float g_flRSUnit < Default( 1 ); >;
@@ -101,7 +107,7 @@ float4 WaterSlice(float2 uv,float frame)
 		m.Opacity = lerp(a,b,frac(tick)*g_vRSOpacity.y)*texel.a*i.vVertexColor.a;
 	#else
 		m.Opacity = i.vSurface.a * i.vVertexColor.a;
-		#if S_TRANSLUCENT && !S_WATER_SURFACE && !S_WATERFALL
+		#if S_TRANSLUCENT && !S_WATER_SURFACE && !S_WATERFALL && !S_GROUND_BLEND
 			m.Opacity *= texel.a;
 		#endif
 	#endif

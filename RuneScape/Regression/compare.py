@@ -104,8 +104,12 @@ try {
         Path(temp, "points").write_text("\n".join(" ".join(map(str,r)) for r in rows))
         run(jdk("java"), "-cp", classpath, "rt4.CameraProbe")
         expected = [list(map(int,line.split())) for line in Path(temp,"pixels").read_text().splitlines()]
-        payload = ",".join("new[]{" + ",".join(map(str,r)) + "}" for r in rows)
-        actual = editor((here / "Camera.csx").read_text().replace("POINTS", payload))
+        # Keep each inline editor script below Windows' command line limit.
+        camera = (here / "Camera.csx").read_text()
+        actual = []
+        for start in range(0, len(rows), 96):
+            payload = ",".join("new[]{" + ",".join(map(str,r)) + "}" for r in rows[start:start+96])
+            actual.extend(editor(camera.replace("POINTS", payload)))
         error = max(math.dist(p,q) for p,q in zip(actual,expected,strict=True))
         if error > 3:
             raise RuntimeError(f"Camera projection drift: {error:.2f}px")
